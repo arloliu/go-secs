@@ -1,33 +1,33 @@
 # tracepack — plan: masking cost, a filtered JSONL export, and where redaction entries live
 
-Status: draft (2026-11-29) — awaiting the owner; nothing is implemented.
+Status: active (2026-11-29) — phases 1–3 approved for tracepack v0.16.0 with spec v2.45; ask 1 not taken.
 
 Source: three asks of the log service (tracekeep), sent at the owner's instruction on 2026-11-29:
 its `docs/ROADMAP.md` "Open items" and its decisions T-45 and T-48.
 Each ask was checked against `main` at `2c1d2693` (tracepack v0.15.1, spec v2.44, format 1.2).
 Branch: `feat/tracepack/redaction-and-export`.
 Owner decisions are numbered D1–D10 (§6).
-No phase starts before the owner approves this plan.
-A phase also waits for the decisions it names, and each ruling is recorded as G5-306 onward.
+The owner ruled on them on 2026-11-29, relayed by tracekeep at the owner's instruction,
+and approved phases 1–3 to ship together as tracepack v0.16.0 with spec v2.45.
+The rulings are recorded as G5-306 to G5-309.
 
 ## 1. Summary
 
 | Ask | Finding | Format | Public API | Phase |
 |---|---|---|---|---|
-| 2. Masking's cost at ingest | all five hotspots are in the code; four are fixed inside the package, and reuse across records needs state go-secs does not keep today | none | one accessor; a cross-record cache only if D7 asks for it | 1, 2 |
+| 2. Masking's cost at ingest | all five hotspots are in the code; four are fixed inside the package, and reuse across records needs state go-secs does not keep today | none | two Writer methods | 1, 2 |
 | 3. Filtered JSONL export | small: the exporter already prunes blocks by a `Filter`, and only the per-record match is missing | none; an addition to the JSONL specification | one function | 3 |
-| 1. Redaction entries outside the pack metadata | the owner already ruled on it: G5-279 keeps the entries in the pack metadata for format major 1; the one placement that bounds a read is inside each block, format 2.0 | major 2.0, if reopened | yes | 4 |
+| 1. Redaction entries outside the pack metadata | G5-279 stands (D1 (a), G5-306): the entries stay in the pack metadata for format major 1 | none | none | not taken |
 
-| Phase | Scope | Status | Blocked on |
-|---|---|---|---|
-| 1 | Ask 2 inside the packages: cipher, plaintext copy, walker allocations, benchmarks | pending | — |
-| 2 | Ask 2's accessor, and cross-record reuse if ruled | pending | D6, D7 |
-| 3 | Ask 3: `ExportJSONLFiltered` and its specification | pending | D8, D9, D10 |
-| 4 | Ask 1: format 2.0, as proposal P12 with its own spec version | pending | D1, then D2–D5 |
+| Phase | Scope | Status |
+|---|---|---|
+| 1 | Ask 2 inside the packages: cipher, plaintext copy, walker allocations, benchmarks | pending |
+| 2 | Ask 2's Writer methods: `FormatVersion` and `CheckBudgets` | pending |
+| 3 | Ask 3: `ExportJSONLFiltered` and its specification | pending |
 
-Phases 1–3 can ship together as tracepack v0.16.0, with spec v2.45 for the JSONL addition.
-Phase 4 is a later release.
-It changes what phase 2's accessor and phase 3's header line carry (§5).
+Phases 1–3 ship together as tracepack v0.16.0, with spec v2.45.
+Ask 1's format 2.0 (§4.3) is not taken; it is kept as the record a later design starts from,
+should masking ever widen beyond recipe bodies.
 
 ## 2. Ask 2 — masking's cost at ingest
 
@@ -35,7 +35,7 @@ It changes what phase 2's accessor and phase 3's header line carry (§5).
 
 | Hotspot asked | Where | Confirmed | Fix |
 |---|---|---|---|
-| a. The metadata is decoded twice on a flush | tracekeep's `internal/ingest/flush.go` `write` reopens the working file with `Open`, which decodes the metadata and indexes every entry (`Reader.decodeMeta`, `reader.go:834`), then reads `r.Header().FormatMinor`; `Header` decodes the whole metadata again on every call (`reader.go:585`) | yes | an accessor that reads the file header only (§2.2) |
+| a. The metadata is decoded twice on a flush | tracekeep's `internal/ingest/flush.go` `write` reopens the working file with `Open`, which decodes the metadata and indexes every entry (`Reader.decodeMeta`, `reader.go:834`), then reads `r.Header().FormatMinor`; `Header` decodes the whole metadata again on every call (`reader.go:585`) | yes | the Writer reports the version and the budgets, so the reopen goes (§2.2) |
 | b. The AES-SIV cipher is built once per masked field | `siv.Seal` builds a cipher (`newCipher`, `subtle.NewAESSIV` on a copy of the key, `internal/siv/siv.go:119`) for every entry `apply` seals (`redact/mask.go:272`) | yes | `internal/siv` gains a cipher value built once per key; `apply` builds it once per record |
 | c. The plaintext is copied for one contiguous range | `gather` allocates and copies the target bytes whatever the range count (`redact/mask.go:311`) | yes | with one range, seal the payload slice itself; phase 1 first checks that Tink's `EncryptDeterministically` never writes its plaintext, with a test that `r.Payload` is unchanged |
 | d. The HMAC is not reused across records | `apply` calls `hmac.New(sha256.New, digestKey)` once per `Mask` call (`redact/mask.go:275`); within a record it is already reset per entry | yes, per record | across records only by keeping state (D7) |
@@ -45,14 +45,11 @@ It changes what phase 2's accessor and phase 3's header line carry (§5).
 and `siv.Seal` as keeping no reference to the key.
 Fixes b–e keep both promises, since nothing outlives the `Mask` call.
 
-### 2.2 The accessor
+### 2.2 The Writer methods
 
-`func (r *Reader) FormatVersion() (major, minor uint16)`: the file header's version, with no decode.
-It returns the major too, because phase 4 would add one.
 tracekeep's reopen does two jobs: the readers' budget check (its `ingest.md` §6.1) and reading the minor.
-The accessor keeps the check and removes the second decode.
-The other shape lets tracekeep drop the reopen (D6).
-It can, because `Open` fails on one budget only and the Writer knows every budgeted length:
+D6 (b) moves both to the Writer, so the reopen goes.
+The Writer can do the check, because `Open` fails on one budget only and the Writer knows every budgeted length:
 
 | Budget | What `Open` or a read does over it | What the Writer knows at `Close` |
 |---|---|---|
@@ -63,20 +60,50 @@ It can, because `Open` fails on one budget only and the Writer knows every budge
 
 So tracekeep's reopen refuses on the metadata alone today;
 it passes a footer over the budget unseen, and its blocks are never checked.
-The shape: after a successful `Close`, `(*Writer).FormatVersion() (major, minor uint16)`,
-and `(*Writer).CheckBudgets(opts ReaderOptions) error`, which returns an error wrapping `ErrReadLimit`
-for the first of the metadata, the footer and the largest block that a reader with `opts` would find over its budget.
+
+```go
+func (w *Writer) FormatVersion() (major, minor uint16)
+func (w *Writer) CheckBudgets(opts ReaderOptions) error
+```
+
+- `FormatVersion` returns the version `NewWriter` wrote in the file header.
+  `encodeHead` fixes it before the first record (`writer.go:627`), so it is valid from `NewWriter` on,
+  on a failed or closed Writer too, and it needs no error.
+  It returns the major as well, the file header's whole version.
+- `CheckBudgets` reports, after a `Close` that completed without error,
+  whether a Reader opened with `opts` reads the whole pack.
+  It returns nil when `Open` with `opts` succeeds with no `PackHeader.FooterErr` and no block read is over `MaxBlockLen`;
+  otherwise an error wrapping `ErrReadLimit` for the first over its budget, in file order:
+  the metadata (`MaxPackMetadataLen`), the footer on disk then decoded (`MaxFooterLen`), then each block in file order,
+  its on-disk body then its `uncompressed_len` (`MaxBlockLen`).
+  A zero field takes its default, as for `Open`, and a negative one is refused as `Open` refuses it,
+  with an error wrapping `ErrInvalidArgument`.
+  Before `Close`, it returns an error wrapping `ErrNotFinalized`;
+  on a failed Writer, a failed `Close` included, one wrapping `ErrWriterFailed`.
+  It reads nothing back, and it is not marked `ErrRefused`, which a later call's error is not either.
+- The Writer keeps four numbers for it: the metadata's length, the footer's on-disk and decoded lengths,
+  and, per block, the largest on-disk body and the largest `uncompressed_len` (it already keeps each block's summary).
+  The comparisons are the Reader's own, moved into functions both call:
+  `ReaderOptions.withDefaults`, `negativeOption`,
+  and the limits of `reader.go:767`, `reader.go:811`, `reader.go:924` and `checkBlockBudget`,
+  each capped at the `int` range as the Reader caps it.
+  The F-3 lists' total never reaches the decoded footer's length in a pack the Writer writes,
+  since each block has its own list, so the footer's decoded length covers that check.
+  `MaxWalkedBlocks` applies only when the footer is not used, which `CheckBudgets` already reports.
+
 What dropping the reopen gives up is reading the working file back, a check of its storage rather than of a budget:
 the Writer validates each block before writing it unless `SkipValidation` is set,
 and tracekeep's reconciler verifies the stored object in full.
-Phase 4 would also shrink this cost by itself, since a masked pack's metadata would no longer hold its entries.
 G5-282 removed `Reader.Info` and the `PackInfo` cluster, which decoded the metadata as `Header` does;
-`FormatVersion` reads only the file header, so it does not bring them back.
+the Writer methods decode nothing, so they do not bring them back.
 
 ### 2.3 Reuse across records
 
+D7 (a), G5-308: none until measured.
+Phase 1 builds the cipher and the HMAC once per `Mask` call, and its benchmarks report the cost per record.
+The ways considered:
+
 Fixes b and d across records mean go-secs keeps key-derived state after `Mask` returns.
-Three ways, for D7:
 
 - (a) none: phase 1 builds the cipher and the HMAC once per record, and the benchmarks decide whether more is worth it;
 - (b) a cache inside `Compiled`: a `sync.Pool` of per-key state, keys compared in constant time, no API change;
@@ -93,8 +120,11 @@ Masking output stays byte-identical (G5-268):
 the corpus redaction vectors and the `redact` tests pass unchanged.
 A differential test compares `Mask` with a frozen copy of the current implementation,
 over the fuzz corpus and generated many-field records, records and entries both, errors included.
+The frozen copy lives in a test file; the test is shown to fail when one byte of the new output is changed.
 
-The benchmarks run with `-benchmem -count=10` on `main` and on the branch.
+Phase 1's first commit holds only the new benchmarks and the differential test, so the benchmarks have a before.
+The benchmarks run with `-benchmem -count=10` at that commit and at the end of each phase,
+on an idle machine, never while a review or a fuzz run loads it.
 `benchstat` compares them, and its table goes into the commit message.
 
 - `BenchmarkMaskPPBODY` (exists, `redact/mask_test.go:718`): one masked field, 4 KiB and 1 MiB; it shows fix c.
@@ -104,9 +134,9 @@ The benchmarks run with `-benchmem -count=10` on `main` and on the branch.
 - `BenchmarkMaskRecords` (new): 1,000 small S7F3 records through one `Compiled`;
   it shows the fixed cost per record, which d and D7 are about.
 - `BenchmarkScreenSelect` (new, `internal/secsitem`): `Select` and `Content` over the same text; the walker alone.
-- `BenchmarkReopenFormat` (new): `Open` then `Header().FormatMinor`, against `Open` then `FormatVersion`,
-  and against the Writer's `FormatVersion` and `CheckBudgets` alone,
-  for a segment holding 100,000 entries; it shows a under either shape of D6.
+- `BenchmarkReopenFormat` (new, phase 2): `Open` then `Header().FormatMinor`, tracekeep's reopen,
+  against the Writer's `FormatVersion` and `CheckBudgets` after `Close`,
+  for a segment holding 100,000 entries; it shows a.
 
 tracekeep re-measures its flush and `Mask` profiles once the release is tagged.
 
@@ -133,13 +163,16 @@ func ExportJSONLFiltered(ctx context.Context, r *Reader, f Filter, w io.Writer) 
   every predicate of `Filter` applies.
 - Lines: the header line (D9), then the canonical record line of each selected record,
   byte for byte its line in `ExportJSONL`.
-- Result: the one that `Iterate` call returns.
+- Result: the one that `Iterate` call returns, under `ExportJSONL`'s budget rule, which takes precedence.
   So a block the filter prunes is not read, and a failed block outside the filter is not reported;
   this differs from `ExportJSONL`, which reads every validated block.
-- Budgets: as `ExportJSONL`.
-  It fails with `ErrReadLimit` before the header line,
+- Budgets: `ExportJSONL`'s rule, so that a filtered export that succeeds never depends on `ReaderOptions` either.
+  It fails, wrapping `ErrReadLimit`, before the header line,
   for a footer over `MaxFooterLen` or a walk stopped at `MaxWalkedBlocks`,
-  and at a block over `MaxBlockLen`.
+  where `Iterate` reports the first only in `FooterErrs` and the second as a defect;
+  and at a block it reads over `MaxBlockLen`, after the lines of the blocks before it, where `Iterate` lists a defect.
+  No `IncompleteReasonLimit` defect is ever in its `Result`.
+  A block over `MaxBlockLen` that the filter prunes is not read, so it is not an error.
 - Errors: `ErrInvalidQuery` for a `TimeFrom` after `TimeTo`, as `Iterate`;
   ctx, `ReadAt` and write errors as `ExportJSONL`.
 - Memory: one block at a time and lines written in pieces, as `ExportJSONL`.
@@ -150,15 +183,20 @@ which no JSONL schema expresses (D10).
 
 ### 3.3 Tests
 
-- Oracle 1: the zero `Filter` gives `ExportJSONL`'s bytes for every corpus vector that has an export.
+- Oracle 1: the zero `Filter` gives `ExportJSONL`'s bytes and `Result` for every corpus vector that has an export.
 - Oracle 2: generated filters run over generated packs
   (time windows, kinds, directions, epochs, S/F, session ids, system bytes, `IncludeUnavailable`).
   The output is the header line followed by the canonical lines of exactly the seqs `Iterate` yields,
-  and the `Result` equals `Iterate`'s.
+  and the `Result` equals `Iterate`'s, on packs within every budget.
+- The budget rule: packs over each budget, with filters that do and do not prune the block over `MaxBlockLen`.
 - The budget, ctx, short-write and empty-range cases of `ExportJSONL`'s tests, repeated.
 - A fuzz target over pack bytes and a filter seed that checks oracle 2.
 
 ## 4. Ask 1 — redaction entries outside the pack metadata
+
+The owner ruled D1 (a) on 2026-11-29 (G5-306): G5-279 stands, and T-45's `unmergeable` scopes stay tracekeep's answer.
+This section is kept as the record a later design starts from;
+it can be reopened if tracekeep's LS-8 ever widens masking beyond recipe bodies.
 
 ### 4.1 The standing ruling
 
@@ -201,7 +239,7 @@ No baseline workload, recipe transfers only, is known to approach it.
   An in-place layout change therefore needs a new owner exception,
   and it makes every stored masked pack of the old layout unreadable.
 
-### 4.3 Format 2.0, if D1 chooses it
+### 4.3 Format 2.0, not taken
 
 - **Layout.** A block body becomes a header section, a payload section and a redaction section.
   The section holds the `redaction` entries of the block's records, in the nested registry of [FMT §5] unchanged,
@@ -244,14 +282,30 @@ No baseline workload, recipe transfers only, is known to approach it.
 
 ## 5. Order and interactions
 
-Phase 1 needs no decision beyond the plan's approval, and goes first.
-Phase 2's accessor returns the major, so that phase 4 does not change its signature.
-Phase 3's header line (D9) is the one place where ask 3 meets ask 1:
-with entries in the metadata, the header line carries every entry of the pack;
-under format 2.0 they move to the record lines.
-Phase 4 comes last, with its own spec version and release, and only if D1 reopens G5-279.
+Phases 1, 2 and 3 run in that order on this branch, and ship as one release.
+The decisions G5-306 to G5-309 are recorded before phase 1.
+The specification text of spec v2.45 lands with the phase it describes:
+`tracepack-go.md` for the Writer methods with phase 2,
+`tracepack-jsonl.md` and `tracepack-go.md` for the filtered export with phase 3,
+and the changelog entry and the version lines with the last of them.
+Phase 3's header line (D9) is the one place where ask 3 met ask 1:
+with the entries in the metadata, the header line carries every entry of the pack.
 
 ## 6. Owner decisions
+
+The owner's rulings of 2026-11-29, relayed by tracekeep at the owner's instruction:
+
+| Decision | Ruling | Recorded as |
+|---|---|---|
+| D1 | (a) keep G5-279; ask 1 not taken | G5-306 |
+| D2–D5 | moot under D1 (a) | — |
+| D6 | (b) the Writer's `FormatVersion` and `CheckBudgets` | G5-307 |
+| D7 | (a) no reuse across records until measured | G5-308 |
+| D8 | the filtered export is specified in `tracepack-jsonl.md` | G5-309 |
+| D9 | (a) the canonical header line unchanged, every entry; tracekeep's manifest marks the bundle | G5-309 |
+| D10 | one pack per call | G5-309 |
+
+The options as they were put to the owner:
 
 1. **D1 — reopen G5-279?**
    (a) keep it: entries stay in the metadata, and T-45's `unmergeable` scopes stay tracekeep's answer;
@@ -301,7 +355,9 @@ Phase 4 comes last, with its own spec version and release, and only if D1 reopen
 ## 7. Gates and process
 
 Each phase follows the review pipeline:
-an outside review of this plan before phase 1, and a post-implementation review per phase.
+an outside review of this plan, as approved, before phase 1, and a post-implementation review per phase.
+No plan or decision label (a phase, a D or G5 number) goes into code or comments,
+nor into test names, benchmark names or commit messages.
 Every phase passes `make lint`, `make test-tracepack`, the tracepack tests with `GOWORK=off`, and the 386 leg.
 It also passes `go fix -diff`, `make docs-check`, and a short fuzz run of the targets it touches.
 Phases 1 and 2 also need the `benchstat` tables of §2.4.
