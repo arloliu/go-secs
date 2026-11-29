@@ -2309,7 +2309,7 @@ Masking's cost inside the packages (the cipher built once per call, no plaintext
   Otherwise it returns an error wrapping `ErrReadLimit` for the first length over its budget, in file order: the pack metadata, the footer, then each block.
   Its options take defaults and are refused as `Open`'s are; before `Close` it returns `ErrNotFinalized`, and on a failed Writer `ErrWriterFailed`.
   It reads nothing back.
-  For the promise to hold where `int` is 32 bits, `Open` lowers `WholeReadThreshold`, `HeadWindow` and `TailWindow` to half the `int` range
+  Implementation note *(editorial, not part of the owner's ruling)*: for the promise to hold where `int` is 32 bits, `Open` lowers `WholeReadThreshold`, `HeadWindow` and `TailWindow` to half the `int` range
   and drops a `FooterOffset` hint whose read the `int` range cannot hold; before, a positive option above the range, or a whole read of an object over 2 GiB, made `Open` panic.
   Rationale *(editorial)*: a writer that reopened its pack to read the minor and check the budgets decoded the metadata twice, yet checked only the metadata, since `Open` uses a pack whose footer or a block is over budget.
   Rejected *(editorial)*: `(*Reader).FormatVersion`, which removes one decode but keeps the reopen and its gaps.
