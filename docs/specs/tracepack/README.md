@@ -19,7 +19,7 @@ Documents here follow `.agents/rules/450-doc-lifecycle.md`.
 | `tracepack-go.md` | living | current | Go module, API, mapping from go-secs, CLI |
 | `tracepack-spec-changelog.md` | living | current | every spec version and review round, with finding→fix tables |
 | `tracepack-decisions.md` | living | current | owner decisions, append-only |
-| `tracepack-redaction-and-export-plan.md` | finite | draft | plan for tracekeep's three asks: masking cost, a filtered JSONL export, redaction entries outside the pack metadata |
+| `tracepack-redaction-and-export-plan.md` | finite | active | plan for tracekeep's asks: masking cost and the Writer's budget check, a filtered JSONL export (redaction entries outside the pack metadata not taken) |
 
 Next proposal ID: P12.
 P1, P3, P6, P9 and P11 were applied as spec v2.6, v2.7, v2.8, v2.13 and v2.23 (see the changelog); P10 was rejected (G5-101);

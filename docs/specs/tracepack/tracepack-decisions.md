@@ -2286,3 +2286,44 @@ No data and no deployed producer exist, so no compatibility path is kept.
   Rationale *(editorial)*: G5-270's "the deployment" left open whether one deployment recording several devices is one series or several;
   chaining and handover only make sense per device.
   Spec: [FMT §5], [STO §4], `tracepack-go.md` §3, v2.43.
+
+## 2026-11-29 masking cost, the Writer's budget check and a filtered export (owner's choice, relayed by tracekeep)
+
+Source: three asks of tracekeep, sent at the owner's instruction on 2026-11-29: the cost of masking at ingest, a filtered JSONL export (its T-48),
+and redaction entries outside the pack metadata (its T-45).
+The plan `tracepack-redaction-and-export-plan.md` put ten decisions to the owner;
+the owner's rulings were relayed by tracekeep at the owner's instruction on 2026-11-29, approving the plan for tracepack v0.16.0.
+Masking's cost inside the packages (the cipher built once per call, no plaintext copy for one range, fewer allocations in the item walker) changes no bytes and needs no decision.
+
+- G5-306 G5-279 stands (2026-11-29, [SEM §8]):
+  redaction entries stay in the pack metadata for format major 1, and a scope whose segments' entries exceed the readers' budget stays tracekeep's to mark unmergeable.
+  Nothing G5-279 rests on has changed: masking covers recipe bodies only, and no measured workload approaches the 64 MiB budget;
+  the only case that reached it was a synthetic 3,000 records of 200 masked fields each.
+  Format 2.0, with each block holding its records' entries, is not taken; it can be reopened if masking widens beyond recipe bodies.
+  Rationale *(editorial)*: a footer home only moves the ceiling, a home in the block region breaks I-2 or F-2 for every reader of 1.x, and format 2.0 costs a major for a case no workload reaches.
+  Spec: none.
+- G5-307 The Writer's version and budget check (2026-11-29, Go mapping):
+  `(*Writer).FormatVersion() (major, minor uint16)` returns the version `NewWriter` wrote in the file header, valid from `NewWriter` on.
+  `(*Writer).CheckBudgets(opts ReaderOptions) error`, after a `Close` that completed without error, returns nil when a Reader opened with `opts` reads the whole pack:
+  `Open` succeeds, the footer is used, and no block is over `MaxBlockLen`.
+  Otherwise it returns an error wrapping `ErrReadLimit` for the first length over its budget, in file order: the pack metadata, the footer, then each block.
+  Its options take defaults and are refused as `Open`'s are; before `Close` it returns `ErrNotFinalized`, and on a failed Writer `ErrWriterFailed`.
+  It reads nothing back.
+  Rationale *(editorial)*: a writer that reopened its pack to read the minor and check the budgets decoded the metadata twice, yet checked only the metadata, since `Open` uses a pack whose footer or a block is over budget.
+  Rejected *(editorial)*: `(*Reader).FormatVersion`, which removes one decode but keeps the reopen and its gaps.
+  Spec: `tracepack-go.md` §3, v2.45.
+- G5-308 No masking state across records (2026-11-29, Go mapping):
+  `Mask` keeps no key-derived state after it returns; the cipher and the HMAC are built once per call.
+  A cache inside `redact.Compiled`, or a `Masker` the caller owns, waits until a measurement calls for it.
+  Rationale *(editorial)*: `Compiled` is shared and long-lived, and a key's state kept there outlives the call that needed it; the per-call cost is not yet measured to matter.
+  Spec: none.
+- G5-309 A filtered JSONL export (2026-11-29, [JSONL]):
+  `ExportJSONLFiltered(ctx, r, f, w) (Result, error)` writes the canonical header line unchanged, every redaction entry included,
+  then the canonical record line of each record `r.Iterate(ctx, Query{Filter: f}, fn)` yields, in the same order, each byte for byte its line in the canonical export.
+  Its `Result` is that `Iterate` call's, under the canonical export's budget rule: a budget that keeps part of the pack from the read is an error wrapping `ErrReadLimit`, never a defect.
+  The zero `Filter` gives the canonical export, bytes and `Result`.
+  The output is not a canonical export, and nothing in its bytes says so: the caller marks it, as tracekeep's bundle manifest does.
+  It reads one pack; a merged stream over several packs is not exported.
+  Rationale *(editorial)*: a masked record is never shown without its entries, and no schema value changes; a merged stream has conflict versions and representatives no JSONL schema expresses.
+  Rejected *(editorial)*: a new schema value or a header key marking the export filtered (G5-280 allows only a new schema value); a header line holding only the exported records' entries, which needs it.
+  Spec: [JSONL], `tracepack-go.md` §3, v2.45.
