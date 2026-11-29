@@ -51,8 +51,24 @@ Fixes b–e keep both promises, since nothing outlives the `Mask` call.
 It returns the major too, because phase 4 would add one.
 tracekeep's reopen does two jobs: the readers' budget check (its `ingest.md` §6.1) and reading the minor.
 The accessor keeps the check and removes the second decode.
-The other shape is a `Writer` that reports its version and metadata length, so tracekeep can drop the reopen;
-it moves tracekeep's budget check out of `Open` (D6).
+The other shape lets tracekeep drop the reopen (D6).
+It can, because `Open` fails on one budget only and the Writer knows every budgeted length:
+
+| Budget | What `Open` or a read does over it | What the Writer knows at `Close` |
+|---|---|---|
+| `MaxPackMetadataLen` | `Open` fails, `ErrReadLimit` (`reader.go:767`) | the metadata's length |
+| `MaxFooterLen` | `Open` succeeds without the footer, `PackHeader.FooterErr` wrapping `ErrReadLimit`, and reads walk the blocks (`reader.go:887`, `reader.go:924`) | the footer's on-disk and decoded lengths; its F-3 lists, laid end to end, total less than the footer |
+| `MaxBlockLen` | a read reports that block incomplete (`reader_block.go:388`) | each block's on-disk and decoded body lengths |
+| `MaxWalkedBlocks` | applies only to a pack read without a valid footer | not needed: a pack the Writer closes has a valid footer |
+
+So tracekeep's reopen refuses on the metadata alone today;
+it passes a footer over the budget unseen, and its blocks are never checked.
+The shape: after a successful `Close`, `(*Writer).FormatVersion() (major, minor uint16)`,
+and `(*Writer).CheckBudgets(opts ReaderOptions) error`, which returns an error wrapping `ErrReadLimit`
+for the first of the metadata, the footer and the largest block that a reader with `opts` would find over its budget.
+What dropping the reopen gives up is reading the working file back, a check of its storage rather than of a budget:
+the Writer validates each block before writing it unless `SkipValidation` is set,
+and tracekeep's reconciler verifies the stored object in full.
 Phase 4 would also shrink this cost by itself, since a masked pack's metadata would no longer hold its entries.
 G5-282 removed `Reader.Info` and the `PackInfo` cluster, which decoded the metadata as `Header` does;
 `FormatVersion` reads only the file header, so it does not bring them back.
@@ -89,7 +105,8 @@ The benchmarks run with `-benchmem -count=10` on `main` and on the branch.
   it shows the fixed cost per record, which d and D7 are about.
 - `BenchmarkScreenSelect` (new, `internal/secsitem`): `Select` and `Content` over the same text; the walker alone.
 - `BenchmarkReopenFormat` (new): `Open` then `Header().FormatMinor`, against `Open` then `FormatVersion`,
-  of a segment holding 100,000 entries; it shows a.
+  and against the Writer's `FormatVersion` and `CheckBudgets` alone,
+  for a segment holding 100,000 entries; it shows a under either shape of D6.
 
 tracekeep re-measures its flush and `Mask` profiles once the release is tagged.
 
@@ -154,8 +171,13 @@ The research behind it named the one fact that would flip it: masking that cover
 On 2026-11-29 nothing on that side has changed:
 tracekeep's LS-8 stays at the baseline (its T-6 and `masking-keys.md`), and tracepack is still before v1.0.0.
 So ask 1 is a request to reopen G5-279 (D1).
-A figure from tracekeep would ground D1:
-masked fields in one hour of one capture at its busiest equipment, or the workload it expects to reach the ceiling.
+tracekeep confirmed on 2026-11-29 that nothing has changed:
+its T-45 was decided the same day as G5-279, without it in view, and no production figure is measured.
+Its only numbers are the research of 2026-10-30:
+an encoded entry of about 142 bytes, so about 472,000 entries within 64 MiB,
+or about 131 masked fields a second sustained for one capture's whole hour;
+the only case that reached the ceiling was a synthetic benchmark of 3,000 records of 200 masked fields each.
+No baseline workload, recipe transfers only, is known to approach it.
 
 ### 4.2 What the format allows, checked again
 
@@ -247,11 +269,18 @@ Phase 4 comes last, with its own spec version and release, and only if D1 reopen
 4. **D4 — the writer's input of the entries:**
    `WriterOptions.Meta.Redaction` as today, tracekeep's flush unchanged (recommended);
    or per record at `Append`.
-5. **D5 — stored masked 1.x packs:** does the pilot hold masked packs that must stay readable?
-   If none, format 2 can replace format 1 for masked packs, and the reader keeps one entry path,
-   as the owner allowed before v1.0 on 2026-10-30.
-6. **D6 — the accessor:** `Reader.FormatVersion() (major, minor uint16)` (recommended);
-   or a `Writer` reporting its version and metadata length (§2.2).
+5. **D5 — stored masked 1.x packs:**
+   tracekeep's pilot has stored no packs yet, since its eqp-hub integration has not started;
+   once it runs, a masked pack is kept until retention evicts its hour,
+   and no longer archive of masked 1.x packs is planned.
+   So if format 2.0 lands before the pilot stores masked packs, format 2 can replace format 1 for masked packs,
+   and the reader keeps one entry path, as the owner allowed before v1.0 on 2026-10-30;
+   after that, the reader keeps both paths at least until the last masked 1.x hour is evicted.
+6. **D6 — the accessor:**
+   (a) `Reader.FormatVersion() (major, minor uint16)`, which removes `Header`'s second decode and keeps tracekeep's reopen;
+   (b) the Writer's `FormatVersion` and `CheckBudgets` (§2.2), which let tracekeep drop the reopen,
+   removing both decodes and adding the footer and block checks the reopen lacks.
+   Recommendation: (b), since it removes the whole cost the ask measured; (a) is the smaller API.
 7. **D7 — cipher and HMAC reuse across records:**
    (a) none until measured (recommended), (b) a cache inside `Compiled`, or (c) a `Masker` the caller owns (§2.3).
 8. **D8 — where the filtered export is specified:**
