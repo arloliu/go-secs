@@ -3,6 +3,7 @@ package secsitem_test
 import (
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -68,6 +69,8 @@ func FuzzSelectMatchesFrozen(f *testing.F) {
 		{slices.Concat(list(2), item(0o22, 0, 1, 'x'), item(0o22, 0, 1)), "*"},
 		{slices.Concat(list(2), list(1), item(0o20, 'a'), list(0)), "*/*"},
 		{nested(10), "1/1/1"},
+		{nested(25), strings.Repeat("1/", 24) + "1"},
+		{attrText(300), "4/299/2"},
 		{[]byte{0x41}, ""},
 	} {
 		f.Add(s.text, s.pattern)

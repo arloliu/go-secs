@@ -91,13 +91,13 @@ func requireSameMask(t *testing.T, c *redact.Compiled, r *tracepack.Record, unob
 	masked, entries, err := c.Mask(t.Context(), captureA, r, unobserved, &testKeys{})
 	wantMasked, wantEntries, wantErr := redact.FrozenMask(c, t.Context(), captureA, r, unobserved, &testKeys{})
 	require.Equal(t, orig, r.Payload, "Mask changed the record it was given")
+	require.Equal(t, wantMasked, masked)
+	require.Equal(t, wantEntries, entries)
 	if wantErr != nil {
 		require.EqualError(t, err, wantErr.Error())
 		return
 	}
 	require.NoError(t, err)
-	require.Equal(t, wantMasked, masked)
-	require.Equal(t, wantEntries, entries)
 	if len(entries) == 0 {
 		return
 	}
