@@ -211,6 +211,9 @@ else 1 when it holds a feature of format 1.1, and 0 otherwise.
 `Close` writes the footer and trailer and returns a `Continuation`:
 `next, ok := cont.Next()` gives the seq the capture's next pack starts at,
 and `ok` is false after a pack whose last record has seq 2^63 − 1, the last seq of a capture, since no pack follows it.
+`FormatVersion` returns the version written in the file header, the one `Reader.Header` reports.
+After `Close`, `CheckBudgets(opts)` tells, without reading the pack back, whether a `Reader` opened with `opts` reads all of it:
+nil, or an error wrapping `ErrReadLimit` that names the metadata, the footer or the block over its budget.
 
 Its errors, and those of every writing call, are classified under [Errors](#writing-calls).
 

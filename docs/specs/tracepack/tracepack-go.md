@@ -100,6 +100,14 @@ The query service, its catalog database and the live-tail interface are designed
   it rejects a record whose set `field_validity` bit names bytes its payload lacks ([FMT §7.2]).
   `Flush`; `Close() (Continuation, error)` writes footer + trailer ([FMT §12]) and returns where the capture continues:
   `Continuation.Next() (seq uint64, ok bool)` gives the following segment's start seq, `ok` false after the capture's last seq (below).
+  `FormatVersion() (major, minor uint16)` returns the version `NewWriter` wrote in the file header,
+  the pair `Open` reports as `PackHeader.FormatMajor` and `PackHeader.FormatMinor`, valid from `NewWriter` on (G5-307).
+  `CheckBudgets(ReaderOptions) error`, after a `Close` that completed without error, is nil exactly when a `Reader` with those options reads the whole pack:
+  `Open` succeeds, the footer is used, and no block is over `MaxBlockLen`.
+  Otherwise it returns an error wrapping `ErrReadLimit` for the first length over its budget, in file order,
+  naming the length and the limit: the pack metadata, the footer on disk then decoded, then each block's body then `uncompressed_len`.
+  It takes defaults and refuses negative fields as `Open` does, returns `ErrNotFinalized` before `Close` and `ErrWriterFailed` on a failed writer,
+  marks nothing `ErrRefused`, and reads nothing back (G5-307).
 - `CaptureDescriptor` (G5-153): the pack metadata [STO §4] gives the producer of a capture, written unchanged into every pack of it:
   `EquipmentID`, `Transport`, `CaptureMethod`, `Vantage`, `Recorder`, `RecorderInstanceID` (required, never generated: it links the captures of one recording series across restarts, [FMT I-7], G5-305),
   `RecorderInstanceName` (`*string`, from format 1.2: a segment carrying it is written as minor 2, G5-270), `Device` (`*string`, from format 1.2, likewise, G5-304), `PreviousCaptureID`, `TimeSource`, `CaptureOrigin` (`time.Time`; zero takes the time `NewSegmentWriter` runs),
@@ -411,6 +419,8 @@ The query service, its catalog database and the live-tail interface are designed
   the bytes it reads at bootstrap serve later block reads, so a pack up to the whole-read threshold (4 MiB by default) costs one request (G5-211).
   A zero option field takes its default and a negative one is refused, with the function's argument error:
   an error wrapping `ErrInvalidArgument` and naming the `ReaderOptions` field from `Open` and `Verify`, and from `Merge` for `MergeOptions.Reader`, before any read (G5-284, G5-296).
+  `WholeReadThreshold`, `HeadWindow` and `TailWindow` are lowered to at most half the `int` range, and a `FooterOffset` hint whose read the `int` range cannot hold is not used,
+  so the first round's buffers are addressable where `int` is 32 bits; elsewhere the bound is never reached (G5-307).
   The `Reader` keeps, for its lifetime, only the first round's buffers that hold blocks, the whole object or else the head and tail windows, never a footer-hint suffix:
   at most max(`WholeReadThreshold`, `HeadWindow` + `TailWindow`) bytes, outside `MergeIterateOptions.MaxHeldBytes`, `TxOptions.MaxHeldBytes` and `TxOptions.MaxStateBytes`;
   it reads a block lying wholly inside them from them, a compressed block decoded in place into the read's own buffers and a None block copied first,
