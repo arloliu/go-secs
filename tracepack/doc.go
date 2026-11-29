@@ -47,6 +47,8 @@
 // else 1 when it holds a feature of format 1.1, else 0.
 // Writer.Close returns a Continuation, whose Next gives the seq the capture's next pack starts at,
 // and reports no next pack after a pack whose last record has seq 2^63-1, the last seq of a capture.
+// Writer.FormatVersion returns the version written in the file header, the one Reader.Header reports;
+// after Close, Writer.CheckBudgets tells, without reading the pack back, whether a Reader with given options reads all of it.
 //
 // # Durable-bus capture
 //
@@ -128,6 +130,8 @@
 // a footer not used in a finalized pack whose walk accounts for every block adds only an entry to FooterErrs.
 // A reader budget that keeps part of the pack out fails the export with an error wrapping ErrReadLimit instead.
 // A line may be written in several pieces, currently of at most 64 KiB each, so one line may take several Write calls.
+// ExportJSONLFiltered writes only the records a Filter selects, as Iterate selects them, after the same header line,
+// each line byte for byte its line in the canonical export; its output is not a canonical export and does not say so.
 // Verify reads every block of a pack and reports its outcome, from finalized-consistent to corrupt;
 // Reader.Verify does the same for a Reader already open and leaves it usable.
 // Record.CaptureBoundary returns the boundary kind of a capture-boundary transport event.
