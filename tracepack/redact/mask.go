@@ -185,28 +185,35 @@ func (c *Compiled) dataMatches(payload []byte) ([]match, error) {
 		return c.wholeText(payload), nil
 	}
 
-	var ms []match
+	// The entries' ranges share one array, each capped at its own end, so growing one never reaches the next.
+	var (
+		ms      []match
+		content []secsitem.Range
+		ranges  []tracepack.MaskedRange
+	)
+	encrypt := c.policy.Encryption != nil
 	for _, rule := range rules {
 		sels, ok := text.Select(rule.pattern)
 		if !ok {
 			return c.wholeText(payload), nil
 		}
-		for _, sel := range sels {
-			content := text.Content(sel.Item, nil)
+		ms = slices.Grow(ms, len(sels))
+		for j := range sels {
+			sel := &sels[j]
+			content = text.Content(sel.Item, content[:0])
 			if len(content) == 0 {
 				continue
 			}
-			ranges := make([]tracepack.MaskedRange, len(content))
-			for k, cr := range content {
-				ranges[k] = tracepack.MaskedRange{Offset: uint64(framePrefixLen + cr.Start), Length: uint64(cr.End - cr.Start)}
+			start := len(ranges)
+			for _, cr := range content {
+				ranges = append(ranges, tracepack.MaskedRange{Offset: uint64(framePrefixLen + cr.Start), Length: uint64(cr.End - cr.Start)})
 			}
-			path := sel.Path
 			ms = append(ms, match{
-				path:    &path,
-				ranges:  ranges,
+				path:    &sel.Path,
+				ranges:  ranges[start:len(ranges):len(ranges)],
 				domain:  rule.domain,
 				digest:  secsitem.Range{Start: framePrefixLen + sel.Item.Start, End: framePrefixLen + sel.Item.End},
-				encrypt: c.policy.Encryption != nil,
+				encrypt: encrypt,
 			})
 		}
 	}
@@ -269,22 +276,32 @@ func (c *Compiled) annotationMatches(payload []byte) ([]match, error) {
 
 // apply masks a copy of r with ms and returns it with the entries of ms, each with its digest, and its siv when encrypted;
 // encKey is nil when no match of ms is encrypted.
+// The cipher and the HMAC are built once for the record; the entries' digests share one array and their sivs another,
+// each entry's slice capped at its own end.
 func apply(
 	capture tracepack.UUID, r *tracepack.Record, ms []match, digestKey, encKey []byte,
 ) (tracepack.Record, []tracepack.RedactionEntry, error) {
 	mac := hmac.New(sha256.New, digestKey)
+	var prefix []byte
+	digests := make([]byte, 0, len(ms)*DigestSize)
 	entries := make([]tracepack.RedactionEntry, len(ms))
 	for i := range ms {
 		m := &ms[i]
+		start := len(digests)
+		digests, prefix = appendDigest(digests, mac, prefix, m.domain, r.Payload[m.digest.Start:m.digest.End])
 		entries[i] = tracepack.RedactionEntry{
 			Seq: r.Seq, ItemPath: m.path, MaskedRanges: m.ranges, Domain: m.domain,
-			Digest: digestWith(mac, m.domain, r.Payload[m.digest.Start:m.digest.End]),
+			Digest: digests[start:len(digests):len(digests)],
 		}
 	}
 
 	out := *r
 	out.Payload = slices.Clone(r.Payload)
 	out.Quality |= tracepack.QualityRedacted
+	var (
+		cipher *siv.Cipher
+		sivs   []byte
+	)
 	for i := range ms {
 		m := &ms[i]
 		if !m.encrypt {
@@ -294,21 +311,37 @@ func apply(
 
 			continue
 		}
-		// Encrypted entries of one record never overlap, so each plaintext is read from the original bytes.
+		if cipher == nil {
+			var err error
+			if cipher, err = siv.NewCipher(encKey); err != nil {
+				return tracepack.Record{}, nil, wrapf("redact: encrypt: %w", err)
+			}
+			sivs = make([]byte, 0, len(ms)*siv.SIVSize)
+		}
+		// Encrypted entries of one record never overlap, so each plaintext is read from the original bytes,
+		// which Seal leaves unchanged and does not keep.
 		ad := siv.AssociatedData(capture, r.Seq, m.ranges[0].Offset)
-		iv, ct, err := siv.Seal(encKey, ad[:], gather(r.Payload, m.ranges))
+		iv, ct, err := cipher.Seal(ad[:], gather(r.Payload, m.ranges))
 		if err != nil {
 			return tracepack.Record{}, nil, wrapf("redact: encrypt: %w", err)
 		}
 		scatter(out.Payload, m.ranges, ct)
-		entries[i].SIV, entries[i].HasSIV = iv[:], true
+		start := len(sivs)
+		sivs = append(sivs, iv[:]...)
+		entries[i].SIV, entries[i].HasSIV = sivs[start:len(sivs):len(sivs)], true
 	}
 
 	return out, entries, nil
 }
 
-// gather returns the bytes of payload in ranges, concatenated in range order.
+// gather returns the bytes of payload in ranges, concatenated in range order:
+// the payload's own bytes for one range, else a new slice.
 func gather(payload []byte, ranges []tracepack.MaskedRange) []byte {
+	if len(ranges) == 1 {
+		mr := ranges[0]
+		return payload[mr.Offset : mr.Offset+mr.Length : mr.Offset+mr.Length]
+	}
+
 	var n uint64
 	for _, mr := range ranges {
 		n += mr.Length

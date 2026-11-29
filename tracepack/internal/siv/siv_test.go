@@ -258,6 +258,30 @@ func TestSealDoesNotAliasInputs(t *testing.T) {
 	require.Equal(t, ctCopy, ct)
 }
 
+// A Cipher reused over several plaintexts seals each as Seal does, and keeps no reference to the key it was built from.
+func TestCipherReuse(t *testing.T) {
+	t.Parallel()
+
+	key := testKey(0x50)
+	c, err := siv.NewCipher(key)
+	require.NoError(t, err)
+	want := bytes.Clone(key)
+	clear(key)
+
+	for i, pt := range [][]byte{[]byte("first"), {}, bytes.Repeat([]byte{0xa5}, 300), []byte("first")} {
+		ad := siv.AssociatedData(testCapture, testSeq+uint64(i), testOffset)
+		wantSIV, wantCT, err := siv.Seal(want, ad[:], pt)
+		require.NoError(t, err)
+		gotSIV, gotCT, err := c.Seal(ad[:], pt)
+		require.NoError(t, err)
+		require.Equal(t, wantSIV, gotSIV, "plaintext %d", i)
+		require.Equal(t, wantCT, gotCT, "plaintext %d", i)
+	}
+
+	_, err = siv.NewCipher(key[:32])
+	require.ErrorIs(t, err, siv.ErrKeySize)
+}
+
 func TestKeyLength(t *testing.T) {
 	t.Parallel()
 
