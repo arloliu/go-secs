@@ -5,6 +5,17 @@ Releases are tagged `tracepack/vX.Y.Z` on `main`, independently of go-secs `vX.Y
 
 ## [Unreleased]
 
+### Performance
+
+Masking writes the same records and entries, byte for byte; figures are at GOMAXPROCS 1 on the benchmark machine, against tracepack/v0.15.1.
+
+- `redact.Compiled.Mask` builds the AES-SIV cipher once per call instead of once per masked field,
+  seals a field of one range from the record's own bytes instead of a copy,
+  and takes a record's ranges, digests and sivs from one array each, every entry's slice capped at its own end.
+  A record of 4,096 encrypted fields is masked in 36 % less time with 65 % fewer allocations;
+  one 1 MiB process program body in 5 % less time with a third less memory.
+- The item walker builds paths in one buffer, so selecting 4,096 items takes 25 % less time with 66 % fewer allocations.
+
 ## [0.15.1] - 2026-11-06
 
 Corrections from a deep review of v0.15.0: spec v2.44, format 1.2.

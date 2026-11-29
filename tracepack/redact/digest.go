@@ -55,12 +55,19 @@ func checkDomain(domain string) error {
 
 // digestWith computes a digest with mac, an HMAC-SHA-256 keyed with the digest key, for a valid domain.
 func digestWith(mac hash.Hash, domain string, original []byte) []byte {
+	d, _ := appendDigest(nil, mac, nil, domain, original)
+
+	return d
+}
+
+// appendDigest appends the digest digestWith computes to dst,
+// building the domain's length and bytes in scratch, which it returns for the next call.
+func appendDigest(dst []byte, mac hash.Hash, scratch []byte, domain string, original []byte) ([]byte, []byte) {
 	mac.Reset()
-	var n [2]byte
-	binary.LittleEndian.PutUint16(n[:], uint16(len(domain)))
-	mac.Write(n[:])
-	mac.Write([]byte(domain))
+	scratch = binary.LittleEndian.AppendUint16(scratch[:0], uint16(len(domain)))
+	scratch = append(scratch, domain...)
+	mac.Write(scratch)
 	mac.Write(original)
 
-	return mac.Sum(nil)
+	return mac.Sum(dst), scratch
 }

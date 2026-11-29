@@ -175,7 +175,7 @@ func (t *Text) Select(p Pattern) ([]Selection, bool) {
 	}
 
 	var out []Selection
-	ok := t.selectAt(0, p, "", &out)
+	ok := t.selectAt(0, p, make([]byte, 0, 32), &out)
 
 	return out, ok
 }
@@ -302,9 +302,11 @@ func (t *Text) end(off int) int {
 }
 
 // selectAt resolves p over the valid item at off, whose concrete path is path, and appends its selections to out.
-func (t *Text) selectAt(off int, p Pattern, path string, out *[]Selection) bool {
+// The path is built in one buffer, each level appending its step past its parent's,
+// and becomes a string only for a selected item.
+func (t *Text) selectAt(off int, p Pattern, path []byte, out *[]Selection) bool {
 	if len(p) == 0 {
-		*out = append(*out, Selection{Path: path, Item: Range{Start: off, End: t.end(off)}})
+		*out = append(*out, Selection{Path: string(path), Item: Range{Start: off, End: t.end(off)}})
 		return true
 	}
 
@@ -320,7 +322,7 @@ func (t *Text) selectAt(off int, p Pattern, path string, out *[]Selection) bool 
 	child := h.body
 	for k := 1; k <= h.length; k++ {
 		if step.Index == 0 || step.Index == k {
-			if !t.selectAt(child, p[1:], childPath(path, k), out) {
+			if !t.selectAt(child, p[1:], appendStep(path, k), out) {
 				return false
 			}
 			if step.Index == k {
@@ -361,11 +363,11 @@ func (t *Text) appendContent(off int, dst *[]Range) {
 	*dst = append(*dst, Range{Start: start, End: end})
 }
 
-// childPath returns the concrete path of element k of the list at path.
-func childPath(path string, k int) string {
-	if path == "" {
-		return strconv.Itoa(k)
+// appendStep appends to path the step of element k of the list at path.
+func appendStep(path []byte, k int) []byte {
+	if len(path) > 0 {
+		path = append(path, '/')
 	}
 
-	return path + "/" + strconv.Itoa(k)
+	return strconv.AppendInt(path, int64(k), 10)
 }
