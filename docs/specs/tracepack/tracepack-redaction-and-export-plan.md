@@ -43,7 +43,13 @@ should masking ever widen beyond recipe bodies.
 
 `redact.Compiled` documents itself as safe for concurrent use (`redact/policy.go:85`),
 and `siv.Seal` as keeping no reference to the key.
-Fixes b–e keep both promises, since nothing outlives the `Mask` call.
+Fixes b–e keep both promises: the cipher, the HMAC and every scratch buffer are the call's own and die with it,
+and the cipher is built on a copy of the key, as `newCipher` builds it today.
+What escapes the call is the returned storage, the masked payload and each entry's ranges, path, digest and siv;
+each entry's slices are capped so that growing one never reaches another,
+and no storage is reused across calls, so an entry a caller keeps never changes.
+Tink v2.8.0's `EncryptDeterministically` allocates its output and neither keeps nor writes its plaintext,
+so fix c can seal a slice of the record's own payload.
 
 ### 2.2 The Writer methods
 
@@ -90,6 +96,30 @@ func (w *Writer) CheckBudgets(opts ReaderOptions) error
   The F-3 lists' total never reaches the decoded footer's length in a pack the Writer writes,
   since each block has its own list, so the footer's decoded length covers that check.
   `MaxWalkedBlocks` applies only when the footer is not used, which `CheckBudgets` already reports.
+- `Open`'s first round must then succeed whatever its sizing options, for the promise to hold.
+  Today it does not where `int` is 32 bits:
+  `roundOne` makes a buffer of the whole object, of `HeadWindow`, of `TailWindow` or of a hinted suffix
+  (`reader.go:719–730`),
+  and a positive option above the `int` range, or a whole read of an object over 2 GiB, makes `make` panic.
+  Phase 2 fixes this in the Reader:
+  `withDefaults` lowers `WholeReadThreshold`, `HeadWindow` and `TailWindow` to at most half the `int` range,
+  so a whole read, which needs the object within the threshold or within the two windows, stays addressable,
+  and `hintUsable` refuses a hint whose suffix is not addressable, so the read falls back to `TailWindow`.
+  On 64-bit platforms the bounds change nothing.
+  The promise covers an intact object; a `ReadAt` error, or memory the platform cannot give, is not a budget.
+
+Tests, comparing `CheckBudgets` with what `Open` and a full read of the same bytes find:
+
+- each budget at its length and one byte under, with the defaults and with zero-value options, and each negative option;
+- several budgets exceeded at once, for the order of the error;
+- the metadata's and the blocks' caps at the `int` range, by arithmetic on the shared functions, not by allocating;
+- a pack with no block, both codecs, `SkipValidation`, and blocks written raw by `Merge` and `WriteClose`;
+- the Writer's states: before `Close`, after a failed `Append`, a failed finalize, a failed trailer sync,
+  and a successful `Close`; `ErrNotFinalized` or `ErrWriterFailed` as stated, and never a new `ErrRefused`;
+- `FormatVersion` for each minor `formatMinorOf` selects and for `Merge`'s forced minor,
+  before and after `Close` and on failure;
+- for the Reader fix: `withDefaults`' bounds and `hintUsable`'s refusal by arithmetic,
+  and on 386 an `Open` whose options exceed the `int` range.
 
 What dropping the reopen gives up is reading the working file back, a check of its storage rather than of a budget:
 the Writer validates each block before writing it unless `SkipValidation` is set,
@@ -121,6 +151,15 @@ the corpus redaction vectors and the `redact` tests pass unchanged.
 A differential test compares `Mask` with a frozen copy of the current implementation,
 over the fuzz corpus and generated many-field records, records and entries both, errors included.
 The frozen copy lives in a test file; the test is shown to fail when one byte of the new output is changed.
+It freezes what phase 1 changes, the digest and the sealing included, which it does through Tink directly.
+It selects items with the live walker,
+which a second differential test in `internal/secsitem` holds to a frozen walker over fuzzed texts and patterns,
+`Select` and `Content` both, the latter with a nil and with a non-empty `dst`.
+The same tests check ownership of what `Mask` returns:
+the record given is unchanged; changing the masked payload changes no entry and not the record;
+growing each entry's ranges, digest and siv changes no other entry;
+the results of one call are unchanged by later calls;
+and concurrent calls on one `Compiled`, under `-race`, each give the frozen copy's results.
 
 Phase 1's first commit holds only the new benchmarks and the differential test, so the benchmarks have a before.
 The benchmarks run with `-benchmem -count=10` at that commit and at the end of each phase,
@@ -137,6 +176,8 @@ on an idle machine, never while a review or a fuzz run loads it.
 - `BenchmarkReopenFormat` (new, phase 2): `Open` then `Header().FormatMinor`, tracekeep's reopen,
   against the Writer's `FormatVersion` and `CheckBudgets` after `Close`,
   for a segment holding 100,000 entries; it shows a.
+  Its two sub-benchmarks compare two paths in one run, so it needs no earlier baseline;
+  the other four compare against the baseline taken at phase 1's first commit.
 
 tracekeep re-measures its flush and `Mask` profiles once the release is tagged.
 
@@ -189,6 +230,10 @@ which no JSONL schema expresses (D10).
   The output is the header line followed by the canonical lines of exactly the seqs `Iterate` yields,
   and the `Result` equals `Iterate`'s, on packs within every budget.
 - The budget rule: packs over each budget, with filters that do and do not prune the block over `MaxBlockLen`.
+- Deterministic cases that random filters would rarely reach:
+  records whose HSMS fields are partly or wholly unavailable, with and without `IncludeUnavailable`;
+  coverage entries and crash gaps inside and outside the time window;
+  a corrupt block the filter prunes, which is not reported, and one it reads, which is.
 - The budget, ctx, short-write and empty-range cases of `ExportJSONL`'s tests, repeated.
 - A fuzz target over pack bytes and a filter seed that checks oracle 2.
 
