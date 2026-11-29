@@ -3,7 +3,6 @@ package tracepack
 import (
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 
 	"github.com/arloliu/go-secs/tracepack/internal/codec"
@@ -384,17 +383,7 @@ func (buf *blockBuf) ownView() {
 // checkBlockBudget checks the on-disk body length and uncompressed_len of the block of info against MaxBlockLen.
 // The on-disk length is taken from info, so the check runs before the block is read.
 func (r *Reader) checkBlockBudget(info *BlockInfo) error {
-	// A limit within the int range keeps every length that passes addressable where int is 32 bits.
-	limit := min(r.opts.MaxBlockLen, int64(math.MaxInt-format.EnvelopeLen))
-
-	if bodyLen := int64(info.OnDiskLen) - format.EnvelopeLen; bodyLen > limit {
-		return wrapf("body_len %d exceeds MaxBlockLen %d: %w", bodyLen, r.opts.MaxBlockLen, ErrReadLimit)
-	}
-	if n := int64(info.UncompressedLen); n > limit {
-		return wrapf("uncompressed_len %d exceeds MaxBlockLen %d: %w", n, r.opts.MaxBlockLen, ErrReadLimit)
-	}
-
-	return nil
+	return blockBudgetErr(info.OnDiskLen, info.UncompressedLen, r.opts.MaxBlockLen)
 }
 
 // count returns the number of records in the block.

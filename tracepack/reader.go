@@ -94,6 +94,8 @@ var errNoReturn = newChildSentinel("ReadAt did not return", ErrSourceRead)
 // A zero field takes its default, and a negative one fails Open.
 // HeadWindow is raised to at least the 80-byte file header and TailWindow to at least the 64-byte trailer,
 // so the first round always holds both.
+// WholeReadThreshold, HeadWindow and TailWindow are lowered to at most half the int range,
+// so the first round's buffers are addressable where int is 32 bits; elsewhere the bound is never reached.
 type ReaderOptions struct {
 	// WholeReadThreshold is the object size up to which Open reads the whole object in one request;
 	// default 4 MiB.
@@ -117,6 +119,7 @@ type ReaderOptions struct {
 	// a real footer_offset is at least 80.
 	// It is a hint: Open reads from it to the end of the object in place of the suffix read,
 	// and never trusts it over the trailer.
+	// A hint whose read would exceed MaxFooterLen plus the trailer, or the int range, is not used.
 	FooterOffset uint64
 	// MaxPackMetadataLen is the largest pack metadata Open reads; above it Open fails with ErrReadLimit.
 	// Default 64 MiB.
@@ -666,9 +669,9 @@ func (r *Reader) Stats() (PackStats, bool) {
 // and the windows raised to hold the file header and the trailer.
 // A negative field, which Open and Merge refuse before calling it, also takes its default.
 func (o ReaderOptions) withDefaults() ReaderOptions {
-	o.WholeReadThreshold = positiveOr(o.WholeReadThreshold, DefaultWholeReadThreshold)
-	o.HeadWindow = max(positiveOr(o.HeadWindow, DefaultHeadWindow), format.FileHeaderLen)
-	o.TailWindow = max(positiveOr(o.TailWindow, DefaultTailWindow), format.TrailerLen)
+	o.WholeReadThreshold = min(positiveOr(o.WholeReadThreshold, DefaultWholeReadThreshold), maxFirstRoundWindow)
+	o.HeadWindow = min(max(positiveOr(o.HeadWindow, DefaultHeadWindow), format.FileHeaderLen), maxFirstRoundWindow)
+	o.TailWindow = min(max(positiveOr(o.TailWindow, DefaultTailWindow), format.TrailerLen), maxFirstRoundWindow)
 	o.MaxPackMetadataLen = positiveOr(o.MaxPackMetadataLen, DefaultMaxPackMetadataLen)
 	o.MaxFooterLen = positiveOr(o.MaxFooterLen, DefaultMaxFooterLen)
 	o.MaxBlockLen = positiveOr(o.MaxBlockLen, DefaultMaxBlockLen)
@@ -706,7 +709,10 @@ func (r *Reader) hintUsable() bool {
 		return false
 	}
 
-	return trailerAt-int64(hint) <= r.opts.MaxFooterLen
+	// The suffix read from the hint, the footer and the trailer, must also be addressable where int is 32 bits.
+	n := trailerAt - int64(hint)
+
+	return n <= r.opts.MaxFooterLen && n <= math.MaxInt-format.TrailerLen
 }
 
 // roundOne issues the first round of reads, then checks the file header, the pack metadata's bounds and the trailer.
@@ -763,13 +769,8 @@ func (r *Reader) parseFileHeader(head []byte) error {
 		return wrapf("tracepack: pack metadata of %d bytes ends at %d, past the %d-byte object: %w: %w",
 			hdr.PackMetadataLen, end, r.size, ErrCorrupt, io.ErrUnexpectedEOF)
 	}
-	// A limit within the int range keeps the pack metadata addressable where int is 32 bits.
-	if limit := min(r.opts.MaxPackMetadataLen, int64(math.MaxInt-format.FileHeaderLen)); int64(hdr.PackMetadataLen) > limit {
-		return wrapf("tracepack: pack metadata at offset %d: %d bytes exceed MaxPackMetadataLen %d: %w",
-			format.FileHeaderLen, hdr.PackMetadataLen, r.opts.MaxPackMetadataLen, ErrReadLimit)
-	}
 
-	return nil
+	return metadataBudgetErr(hdr.PackMetadataLen, r.opts.MaxPackMetadataLen)
 }
 
 // parseTrailer decodes the trailer and checks it against the object:
@@ -808,7 +809,7 @@ func (r *Reader) roundTwo(ctx context.Context, b *bootstrap) error {
 		reqs = append(reqs, readReq{off: int64(len(b.head)), buf: b.meta[n:]})
 	}
 
-	if b.trailerErr == nil && b.trailer.FooterLen <= uint64(r.opts.MaxFooterLen) {
+	if b.trailerErr == nil && footerLenBudgetErr(b.trailer.FooterOffset, b.trailer.FooterLen, r.opts.MaxFooterLen) == nil {
 		fo := int64(b.trailer.FooterOffset)
 		inSuffix := b.suffix[:len(b.suffix)-format.TrailerLen]
 		if fo >= b.suffixStart {
@@ -884,8 +885,7 @@ func (r *Reader) settleFooter(ctx context.Context, b *bootstrap) error {
 	r.finalized = true
 
 	if b.footer == nil {
-		r.footerErr = wrapf("tracepack: footer at offset %d: footer_len %d exceeds MaxFooterLen %d: %w",
-			tr.FooterOffset, tr.FooterLen, r.opts.MaxFooterLen, ErrReadLimit)
+		r.footerErr = footerLenBudgetErr(tr.FooterOffset, tr.FooterLen, r.opts.MaxFooterLen)
 
 		return nil
 	}
@@ -921,9 +921,8 @@ func (r *Reader) streamFooterCRC(ctx context.Context, tr *format.Trailer) (uint3
 //     or for blocks' F-3 lists that total more than it;
 //     ErrInvalidFooter for an unknown footer_codec, a decode failure or a failed validation.
 func (r *Reader) decodeFooter(onDisk []byte, tr *format.Trailer) (*footerIndex, error) {
-	if limit := min(uint64(r.opts.MaxFooterLen), math.MaxInt); tr.FooterUncompressedLen > limit {
-		return nil, wrapf("tracepack: footer at offset %d: footer_uncompressed_len %d exceeds MaxFooterLen %d: %w",
-			tr.FooterOffset, tr.FooterUncompressedLen, r.opts.MaxFooterLen, ErrReadLimit)
+	if err := footerDecodedBudgetErr(tr.FooterOffset, tr.FooterUncompressedLen, r.opts.MaxFooterLen); err != nil {
+		return nil, err
 	}
 
 	decoded, err := codec.Decode(tr.FooterCodec, nil, onDisk, int(tr.FooterUncompressedLen))

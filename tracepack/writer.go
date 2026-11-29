@@ -306,7 +306,15 @@ type Writer struct {
 	// Blocks closed by Append are not counted: a budget is set only by a merge, which appends every block with appendBlock.
 	footerBudget  uint64
 	footerCounted uint64
-	closed        bool
+	// formatMinor is the format_minor of the file header NewWriter wrote.
+	formatMinor uint16
+	// metaLen is the pack metadata's length; footerAt, footerLen and footerDecodedLen are the footer's offset and lengths,
+	// on disk and decoded, set by a Close that writes it: with the blocks' summaries, the lengths CheckBudgets checks.
+	metaLen          uint32
+	footerAt         uint64
+	footerLen        uint64
+	footerDecodedLen uint64
+	closed           bool
 	// failure is the error that left the Writer failed; nil while it is usable.
 	failure error
 }
@@ -399,7 +407,7 @@ func startWriter(w io.Writer, opts WriterOptions) (*Writer, error) {
 		}
 	}
 
-	head, err := encodeHead(&meta, &opts)
+	head, minor, err := encodeHead(&meta, &opts)
 	if err != nil {
 		return nil, err
 	}
@@ -427,6 +435,8 @@ func startWriter(w io.Writer, opts WriterOptions) (*Writer, error) {
 		nextSeq:     meta.SeqStart,
 		offset:      uint64(len(head)),
 		marking:     am,
+		formatMinor: minor,
+		metaLen:     uint32(len(head) - format.FileHeaderLen),
 
 		maxF3ListLen: math.MaxUint32,
 
@@ -623,15 +633,15 @@ func checkClockOptions(opts *WriterOptions) error {
 }
 
 // encodeHead encodes the file header followed by meta, with the pack and capture ids of opts,
-// and the format_minor meta needs, or opts.formatMinor when that is larger.
-func encodeHead(meta *PackMeta, opts *WriterOptions) ([]byte, error) {
+// and the format_minor meta needs, or opts.formatMinor when that is larger; it returns that format_minor too.
+func encodeHead(meta *PackMeta, opts *WriterOptions) ([]byte, uint16, error) {
 	metaBytes, err := meta.MarshalBinary()
 	if err != nil {
 		// The metadata is the caller's, so an encoding refusal of it is the caller's argument (refuse).
-		return nil, argument(err)
+		return nil, 0, argument(err)
 	}
 	if uint64(len(metaBytes)) > math.MaxUint32 {
-		return nil, argument(fmt.Errorf("tracepack: pack metadata of %d bytes exceeds its u32 length field", len(metaBytes)))
+		return nil, 0, argument(fmt.Errorf("tracepack: pack metadata of %d bytes exceeds its u32 length field", len(metaBytes)))
 	}
 
 	h := format.FileHeader{
@@ -647,14 +657,14 @@ func encodeHead(meta *PackMeta, opts *WriterOptions) ([]byte, error) {
 		// The flag is set only in an extract, and from format 1.1 in a pack masked at write
 		// (the tracepack format specification §4).
 		if meta.PackRole != PackRoleExtract && !maskedAtWrite(meta) {
-			return nil, argument(&FieldError{Field: "redaction-present", Err: ErrMetadataCommitment})
+			return nil, 0, argument(&FieldError{Field: "redaction-present", Err: ErrMetadataCommitment})
 		}
 		h.Flags |= fileHeaderRedactionPresent
 	}
 
 	head := format.AppendFileHeader(make([]byte, 0, format.FileHeaderLen+len(metaBytes)), &h)
 
-	return append(head, metaBytes...), nil
+	return append(head, metaBytes...), h.FormatMinor, nil
 }
 
 // writeFull writes b to w and returns what w reports it wrote;
@@ -1081,6 +1091,64 @@ func (w *Writer) CaptureID() UUID {
 	return w.captureID
 }
 
+// FormatVersion returns the format version NewWriter wrote in the file header:
+// the pair Open reports for the pack as PackHeader.FormatMajor and PackHeader.FormatMinor.
+// The pack metadata decides it before the first record, so FormatVersion is valid from NewWriter on,
+// and on a Writer that failed or closed as well.
+func (w *Writer) FormatVersion() (major, minor uint16) {
+	return format.FormatMajor, w.formatMinor
+}
+
+// CheckBudgets reports whether a Reader opened with opts reads the whole pack w wrote, after a Close that completed without error:
+// Open succeeds and uses the footer, and no block is over the block budget.
+// So a writer learns what reading its pack back would find, without reading it: the Writer kept every length the budgets bound.
+// A zero field of opts takes its default, and a negative one is refused, as Open takes and refuses them;
+// WholeReadThreshold, HeadWindow, TailWindow and FooterOffset change only how Open reads, not what it accepts.
+//
+// Parameters:
+//   - opts: the options of the readers the pack must suit.
+//
+// Returns:
+//   - error: nil when every budget admits the pack.
+//     Else an error wrapping ErrReadLimit for the first length over its budget, in file order,
+//     whose text names the length and the limit:
+//     the pack metadata over MaxPackMetadataLen, which fails Open;
+//     the footer, on disk then decoded, over MaxFooterLen, which leaves Open reading the pack without it;
+//     or a block's body, then its uncompressed_len, over MaxBlockLen, which a read reports as an incomplete block.
+//     An error wrapping ErrInvalidArgument for a negative field of opts;
+//     ErrNotFinalized before Close, and ErrWriterFailed, wrapping the failure, on a failed Writer.
+//     None is marked ErrRefused.
+func (w *Writer) CheckBudgets(opts ReaderOptions) error {
+	if w.failure != nil {
+		return wrapf("tracepack: check budgets: %w: %w", ErrWriterFailed, w.failure)
+	}
+	if !w.closed {
+		return wrapf("tracepack: check budgets before Close: %w", ErrNotFinalized)
+	}
+	if msg := negativeOption("ReaderOptions", opts.budgets()...); msg != "" {
+		return argument(errors.New("tracepack: " + msg))
+	}
+
+	o := opts.withDefaults()
+	if err := metadataBudgetErr(w.metaLen, o.MaxPackMetadataLen); err != nil {
+		return err
+	}
+	if err := footerLenBudgetErr(w.footerAt, w.footerLen, o.MaxFooterLen); err != nil {
+		return err
+	}
+	if err := footerDecodedBudgetErr(w.footerAt, w.footerDecodedLen, o.MaxFooterLen); err != nil {
+		return err
+	}
+	for i := range w.blocks {
+		b := &w.blocks[i]
+		if err := blockBudgetErr(b.onDiskLen, b.uncompressedLen, o.MaxBlockLen); err != nil {
+			return wrapf("tracepack: block %d at offset %d: %w", i, b.offset, err)
+		}
+	}
+
+	return nil
+}
+
 // anchor returns the clock anchor in force, which a Writer keeps after Close and after a failure,
 // so the next pack of the capture can start from it.
 // It is meaningful only with WriterOptions.DetectClockSteps.
@@ -1426,6 +1494,7 @@ func (w *Writer) finalize() error {
 	if n := len(w.blocks); n > 0 {
 		tr.LastSeq = w.blocks[n-1].lastSeq
 	}
+	w.footerAt, w.footerLen, w.footerDecodedLen = tr.FooterOffset, tr.FooterLen, tr.FooterUncompressedLen
 
 	if err := w.write(format.AppendTrailer(enc, &tr), "footer and trailer"); err != nil {
 		return err

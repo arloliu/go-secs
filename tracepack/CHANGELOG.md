@@ -5,6 +5,24 @@ Releases are tagged `tracepack/vX.Y.Z` on `main`, independently of go-secs `vX.Y
 
 ## [Unreleased]
 
+### Added
+
+- `(*Writer).FormatVersion() (major, minor uint16)` returns the version `NewWriter` wrote in the file header,
+  the pair `Open` reports as `PackHeader.FormatMajor` and `PackHeader.FormatMinor`, from `NewWriter` on (G5-307).
+- `(*Writer).CheckBudgets(ReaderOptions) error` reports, after a completed `Close`, whether a `Reader` with those options reads the whole pack,
+  so a writer need not reopen its pack to check the readers' budgets (G5-307).
+  It is nil exactly when `Open` succeeds, uses the footer and finds no block over `MaxBlockLen`;
+  otherwise it wraps `ErrReadLimit` for the first length over its budget, in file order, naming the length and the limit.
+  It reads nothing back: for a segment of 100,000 redaction entries it answers in about 24 ns without allocating,
+  where reopening the segment took 227 ms and allocated 338 MB (GOMAXPROCS 1).
+
+### Fixed
+
+- Where `int` is 32 bits, `Open` no longer panics when `WholeReadThreshold`, `HeadWindow` or `TailWindow` is above the `int` range,
+  or when a whole read would cover an object over 2 GiB: the three are lowered to half the `int` range,
+  and a `FooterOffset` hint whose read the range cannot hold is not used.
+  Nothing changes on 64-bit platforms.
+
 ### Performance
 
 Masking writes the same records and entries, byte for byte; figures are at GOMAXPROCS 1 on the benchmark machine, against tracepack/v0.15.1.
