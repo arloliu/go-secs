@@ -1970,3 +1970,5 @@ Review rounds:
 |---|---|---|
 | plan review 1 | the Writer's nil-iff promise failed where `int` is 32 bits, since `Open`'s first round could panic on positive sizing options; the Writer methods had no specified tests; the masking gate checked values but not ownership of the returned storage; the reopen benchmark had no baseline | the first round bounded in the Reader; a test matrix against a real `Open`; ownership, retention and concurrency tests; the benchmark compares two paths in one run |
 | masking review | on an error the equivalence test compared only the error text; no walker seed outgrew the path buffer | the results compared first; seeds 25 levels deep and with a three-digit index |
+| Writer review | no finding | — |
+| filtered export review | the fuzz target compared record fields but not whole canonical lines; a test comment cited the example as §10 | the fuzz target compares each line with the canonical export's; §11 cited |

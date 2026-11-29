@@ -368,7 +368,7 @@ func TestExportJSONL_RecordLines(t *testing.T) {
 	require.Len(t, res.Incomplete, 1, "the pack is not finalized")
 }
 
-// The example of the tracepack JSONL specification §10 is the record line of its record.
+// The example of the tracepack JSONL specification §11 is the record line of its record.
 func TestExportJSONL_SpecExample(t *testing.T) {
 	t.Parallel()
 

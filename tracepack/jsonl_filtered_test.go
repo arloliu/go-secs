@@ -260,6 +260,47 @@ func (shortWriter) Write(p []byte) (int, error) {
 	return max(len(p)-1, 0), nil
 }
 
+// canonicalLinesByRecord returns the canonical line of each record of data by its block and seq,
+// from a Reader with the budgets of opts but the fuzz target's largest block budget,
+// or false when that export fails: the reference a filtered export under opts is compared with.
+// Within a validated block seqs increase, so a block and a seq name one record.
+func canonicalLinesByRecord(t *testing.T, data []byte, opts ReaderOptions) (map[[2]uint64]string, bool) {
+	t.Helper()
+
+	opts.MaxBlockLen = jsonlFuzzLimit
+	ref, err := openBytes(t, data, opts)
+	if err != nil {
+		return nil, false
+	}
+	var w bytes.Buffer
+	if _, err := ExportJSONL(t.Context(), ref, &w); err != nil {
+		return nil, false
+	}
+	run := iterate(t, ref, Query{Payloads: true})
+	lines := jsonlLines(t, w.String())[1:]
+	require.Len(t, lines, len(run.items))
+	out := make(map[[2]uint64]string, len(lines))
+	for k, it := range run.items {
+		out[[2]uint64{uint64(it.block), it.rec.Seq}] = lines[k]
+	}
+
+	return out, true
+}
+
+// requireCanonicalLines requires each of lines to be the canonical line of the record of items at the same index,
+// when the reference export of data exists.
+func requireCanonicalLines(t *testing.T, data []byte, opts ReaderOptions, lines []string, items []iterItem) {
+	t.Helper()
+
+	canonical, ok := canonicalLinesByRecord(t, data, opts)
+	if !ok {
+		return
+	}
+	for k, it := range items {
+		require.Equal(t, canonical[[2]uint64{uint64(it.block), it.rec.Seq}], lines[k], "record %d", k)
+	}
+}
+
 // filterOf returns the Filter a fuzz input describes:
 // each bit of sel adds a predicate, and width > 0 a time range from from.
 func filterOf(sel uint8, from, width int64) Filter {
@@ -345,7 +386,9 @@ func FuzzExportJSONLFiltered(f *testing.F) {
 			require.False(t, bootstrapLimit, "a footer or walk budget fails the export")
 			require.Negative(t, blockLimit, "a block budget fails the export")
 			require.Len(t, lines, 1+len(run.items))
+			require.Equal(t, renderJSONLHeader(t, r), lines[0]+"\n")
 			requireRecordLines(t, lines[1:], run.items)
+			requireCanonicalLines(t, data, opts, lines[1:], run.items)
 			requireSameResultAs(t, run.res, res, false)
 
 			return
@@ -362,5 +405,6 @@ func FuzzExportJSONLFiltered(f *testing.F) {
 		require.Equal(t, renderJSONLHeader(t, r), lines[0]+"\n")
 		before := slices.DeleteFunc(slices.Clone(run.items), func(it iterItem) bool { return it.block >= limitBlock })
 		requireRecordLines(t, lines[1:], before)
+		requireCanonicalLines(t, data, opts, lines[1:], before)
 	})
 }

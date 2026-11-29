@@ -21,9 +21,9 @@ The rulings are recorded as G5-306 to G5-309.
 
 | Phase | Scope | Status |
 |---|---|---|
-| 1 | Ask 2 inside the packages: cipher, plaintext copy, walker allocations, benchmarks | pending |
-| 2 | Ask 2's Writer methods: `FormatVersion` and `CheckBudgets` | pending |
-| 3 | Ask 3: `ExportJSONLFiltered` and its specification | pending |
+| 1 | Ask 2 inside the packages: cipher, plaintext copy, walker allocations, benchmarks | done |
+| 2 | Ask 2's Writer methods: `FormatVersion` and `CheckBudgets` | done |
+| 3 | Ask 3: `ExportJSONLFiltered` and its specification | done |
 
 Phases 1–3 ship together as tracepack v0.16.0, with spec v2.45.
 Ask 1's format 2.0 (§4.3) is not taken; it is kept as the record a later design starts from,
