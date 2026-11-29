@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -733,5 +734,48 @@ func BenchmarkMaskPPBODY(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// BenchmarkMaskManyFields masks an S15F13-shaped record whose 16, 256 and 4,096 attribute values the policy encrypts one entry each.
+func BenchmarkMaskManyFields(b *testing.B) {
+	p := baselinePolicy(true)
+	p.ItemRules = append(p.ItemRules, redact.ItemRule{Stream: 15, Function: 13, Path: "4/*/2", Domain: "rcpattrdata"})
+	c := mustCompile(b, p)
+	for _, n := range []int{16, 256, 4096} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			values := make([][]byte, n)
+			for k := range values {
+				values[k] = ascii("value-" + strconv.Itoa(k))
+			}
+			r := dataRecord(1, frame(15, 13, attrText(values...)))
+			keys := &testKeys{}
+			b.SetBytes(int64(len(r.Payload)))
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, entries, err := c.Mask(b.Context(), captureA, r, false, keys); err != nil || len(entries) != n {
+					b.Fatal(len(entries), err)
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkMaskRecords masks 1,000 small S7F3 records in turn through one compiled policy with encryption,
+// one record per iteration, so it shows the fixed cost of a record.
+func BenchmarkMaskRecords(b *testing.B) {
+	c := mustCompile(b, baselinePolicy(true))
+	recs := make([]*tracepack.Record, 1000)
+	for k := range recs {
+		recs[k] = dataRecord(uint64(k)+1, frame(7, 3, ppbodyText("PP"+strconv.Itoa(k), bytes.Repeat([]byte{byte(k)}, 64))))
+	}
+	keys := &testKeys{}
+	b.ReportAllocs()
+	k := 0
+	for b.Loop() {
+		if _, _, err := c.Mask(b.Context(), captureA, recs[k], false, keys); err != nil {
+			b.Fatal(err)
+		}
+		k = (k + 1) % len(recs)
 	}
 }
