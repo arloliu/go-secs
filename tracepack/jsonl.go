@@ -60,8 +60,43 @@ import (
 //     On an error the bytes already written stay written, and the caller discards them: they are not an export.
 func ExportJSONL(ctx context.Context, r *Reader, w io.Writer) (Result, error) {
 	// The zero filter selects every record and prunes no block, as Query{Payloads: true} does.
-	var f Filter
-	res := r.startResult(&f)
+	return ExportJSONLFiltered(ctx, r, Filter{}, w)
+}
+
+// ExportJSONLFiltered writes the filtered export of the pack r reads to w:
+// the records f selects, each line byte for byte its line in ExportJSONL (the tracepack JSONL specification §10).
+//
+// The export is ExportJSONL's header line, unchanged, every redaction entry of the pack metadata included,
+// then the record line of each record r.Iterate(ctx, Query{Filter: f}, fn) yields, in the same order.
+// It is not the canonical export, and nothing in its bytes says it is filtered: a caller that keeps it marks it so.
+// The zero Filter gives ExportJSONL's bytes and Result.
+//
+// The Result is the one that Iterate call returns, under ExportJSONL's rule for the reader budgets:
+// the export fails, wrapping ErrReadLimit, before writing anything when the footer is over MaxFooterLen
+// or the forward walk stopped at MaxWalkedBlocks, and at a block it reads over MaxBlockLen;
+// no IncompleteReasonLimit defect is ever listed in the Result.
+// A block the filter excludes by its F-2 entry and F-3 summary is not read,
+// so it is neither reported as failed nor over MaxBlockLen.
+// Memory and the pieces a line is written in are as for ExportJSONL.
+//
+// Parameters:
+//   - ctx: cancels the export; it is checked before the header line and before each block.
+//   - r: the pack.
+//   - f: selects the records, as Query.Filter does for Iterate.
+//   - w: receives the export.
+//
+// Returns:
+//   - Result: the status of the read; on an error it holds what was found before the error.
+//   - error: an error wrapping ErrInvalidQuery, before anything is read or written, for a TimeFrom after its TimeTo;
+//     otherwise the errors of ExportJSONL.
+//     On an error the bytes already written stay written, and the caller discards them.
+func ExportJSONLFiltered(ctx context.Context, r *Reader, f Filter, w io.Writer) (Result, error) {
+	q := Query{Filter: f}
+	if err := q.validate(); err != nil {
+		return Result{}, err
+	}
+
+	res := r.startResult(&q.Filter)
 	if err := r.exportLimitErr(); err != nil {
 		res.Incomplete = slices.DeleteFunc(res.Incomplete, func(d Defect) bool { return d.Reason == IncompleteReasonLimit })
 
@@ -76,7 +111,7 @@ func ExportJSONL(ctx context.Context, r *Reader, w io.Writer) (Result, error) {
 		return res, err
 	}
 
-	return r.exportBlocks(ctx, jw, &f, res)
+	return r.exportBlocks(ctx, jw, &q.Filter, res)
 }
 
 // jsonlBodyRegistry returns the registry of the body of a record of kind,
@@ -92,11 +127,10 @@ func jsonlBodyRegistry(kind Kind) *jsonlRegistry {
 	return nil
 }
 
-// writeJSONLRecord writes the record line of record j of the block d under schema (the tracepack JSONL specification §6)
-// and returns the first write error of jw.
-// The fields come from the gathered record header as stored, so reserved and retired bits survive.
-func writeJSONLRecord(jw *jsonlWriter, schema *jsonlSchema, d *decodedBlock, j int) error {
-	h := d.header(j)
+// writeJSONLRecord writes the record line of record j of the block d, whose gathered record header is h,
+// under schema (the tracepack JSONL specification §6) and returns the first write error of jw.
+// The fields come from the record header as stored, so reserved and retired bits survive.
+func writeJSONLRecord(jw *jsonlWriter, schema *jsonlSchema, d *decodedBlock, h *format.RecordHeader, j int) error {
 	payload := d.payload(j)
 
 	jw.beginObject()
@@ -144,9 +178,9 @@ func writeJSONLRecord(jw *jsonlWriter, schema *jsonlSchema, d *decodedBlock, j i
 	return jw.endLine()
 }
 
-// exportBlocks writes the record lines of every block of r that the filter f, which selects every record, does not prune,
-// in file order, reading each as Iterate does, and adds each block's defect to res,
-// and the crash gaps of each walked block's records after it.
+// exportBlocks writes the record line of every record the filter f selects, in every block of r that f does not prune,
+// in file order, reading each block and selecting its records as Iterate does,
+// and adds each block's defect to res, and the crash gaps of each walked block's records after it.
 // It checks ctx before each block, and fails at a block over MaxBlockLen instead of listing it.
 func (r *Reader) exportBlocks(ctx context.Context, jw *jsonlWriter, f *Filter, res Result) (Result, error) {
 	pool := r.blockBufs()
@@ -155,6 +189,7 @@ func (r *Reader) exportBlocks(ctx context.Context, jw *jsonlWriter, f *Filter, r
 	schema := jsonlSchemaOf(r.hdr.FormatMinor)
 	capture := UUID(r.hdr.CaptureID)
 	gaps := crashGaps{from: f.TimeFrom, to: f.TimeTo}
+	fields := f.hasFieldPredicate()
 	for i := range r.blocks {
 		if err := ctx.Err(); err != nil {
 			return res, wrapf("tracepack: export JSONL: %w", err)
@@ -181,7 +216,17 @@ func (r *Reader) exportBlocks(ctx context.Context, jw *jsonlWriter, f *Filter, r
 			res.Incomplete = gaps.flush(res.Incomplete)
 		}
 		for j := range d.count() {
-			if err := writeJSONLRecord(jw, schema, d, j); err != nil {
+			h := d.header(j)
+			if !f.matchHeader(&h) {
+				continue
+			}
+			if fields {
+				rec := storedRecord(&h, d.payload(j))
+				if hh := rec.HSMSHeader(); !f.matchFields(&hh) {
+					continue
+				}
+			}
+			if err := writeJSONLRecord(jw, schema, d, &h, j); err != nil {
 				return res, err
 			}
 		}

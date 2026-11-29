@@ -1,7 +1,7 @@
 # tracepack — Go reference implementation
 
-Status: current (2026-11-01)
-Implements tracepack v2.44 (format 1.2): `tracepack-format.md` [FMT], `tracepack-jsonl.md` [JSONL], `tracepack-corpus.md` [CORPUS], `tracepack-semantics.md` [SEM], `tracepack-storage.md` [STO]; overview in `tracepack-overview.md`.
+Status: current (2026-11-29)
+Implements tracepack v2.45 (format 1.2): `tracepack-format.md` [FMT], `tracepack-jsonl.md` [JSONL], `tracepack-corpus.md` [CORPUS], `tracepack-semantics.md` [SEM], `tracepack-storage.md` [STO]; overview in `tracepack-overview.md`.
 Where this document and the normative tracepack documents disagree, the normative tracepack documents wins.
 Citations name a file and symbol in `github.com/arloliu/go-secs/v2` on `main`;
 line numbers are avoided because they drift.
@@ -596,6 +596,13 @@ The query service, its catalog database and the live-tail interface are designed
   a write error of `w`, wrapped, `io.ErrShortWrite` for a short write. On an error the `Result` holds what was found so far, and the bytes written stay written for the caller to discard.
   It writes each line in pieces of at most 64 KiB, so a line may take several `Write` calls (G5-172);
   beyond the reader's decoded block and the `Result`'s diagnostics, its memory does not grow with the length of a payload, a value or an entry list.
+- `ExportJSONLFiltered(ctx, r *Reader, f Filter, w io.Writer) (Result, error)`: writes the filtered export of one pack ([JSONL §10], G5-309):
+  `ExportJSONL`'s header line, unchanged, then the line `ExportJSONL` writes for each record `r.Iterate(ctx, Query{Filter: f}, …)` yields, in the same order.
+  Its `Result` is that call's, under `ExportJSONL`'s budget rule, so no `IncompleteReasonLimit` defect is listed;
+  a block `f` excludes by F-2 and F-3 is not read, neither reported as failed nor over `MaxBlockLen`.
+  A `TimeFrom` after `TimeTo` fails it with `ErrInvalidQuery` before anything is read or written; its other errors, memory and pieces are `ExportJSONL`'s.
+  The zero `Filter` gives `ExportJSONL`'s bytes and `Result`, and `ExportJSONL` is `ExportJSONLFiltered` with it.
+  Nothing in the output marks it filtered; the caller does, and a read over several packs is not exported.
 - Documentation (G5-155): the `tracepack` package, `tracepack/bus` and `tracepack/redact`; `tracepack/README.md` and the package documentation open with the API by audience:
   recorders (`CaptureDescriptor`, `SegmentWriter`, `SegmentSink`), producers over a durable bus (the bus codec of `tracepack/bus`, the descriptor codec),
   the log service (`bus.DeriveRecord`, `redact`, the `Writer`'s masked-at-write path, `WriteClose`, `Merge`),

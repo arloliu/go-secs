@@ -1,6 +1,6 @@
 # tracepack — storage profile
 
-Status: current (2026-11-06) — v2.44, tracepack format 1.2.
+Status: current (2026-11-29) — v2.45, tracepack format 1.2.
 External review consensus reached (review rounds recorded in `tracepack-spec-changelog.md`).
 Normative for mergers, recorders, log converters and the service that deletes packs.
 
