@@ -5,6 +5,13 @@ Releases are tagged `tracepack/vX.Y.Z` on `main`, independently of go-secs `vX.Y
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-11-29
+
+This release answers tracekeep's masking and export asks (G5-306, G5-307, G5-308, G5-309): spec v2.45, format 1.2.
+Packs, masking's output, canonical JSONL exports and the corpus are byte-identical to tracepack/v0.15.1's,
+no sentinel stops matching, and no caller needs to migrate.
+Redaction entries stay in the pack metadata for format major 1 (G5-306).
+
 ### Added
 
 - `(*Writer).FormatVersion() (major, minor uint16)` returns the version `NewWriter` wrote in the file header,

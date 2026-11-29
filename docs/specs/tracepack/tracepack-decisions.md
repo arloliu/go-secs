@@ -2292,7 +2292,8 @@ No data and no deployed producer exist, so no compatibility path is kept.
 Source: three asks of tracekeep, sent at the owner's instruction on 2026-11-29: the cost of masking at ingest, a filtered JSONL export (its T-48),
 and redaction entries outside the pack metadata (its T-45).
 The plan `tracepack-redaction-and-export-plan.md` put ten decisions to the owner;
-the owner's rulings were relayed by tracekeep at the owner's instruction on 2026-11-29, approving the plan for tracepack v0.16.0.
+the owner's rulings were relayed by tracekeep at the owner's instruction on 2026-11-29, approving the plan for tracepack v0.16.0,
+and the owner confirmed them in this repository's session the same day, accepting the implementation note of G5-307 as editorial.
 Masking's cost inside the packages (the cipher built once per call, no plaintext copy for one range, fewer allocations in the item walker) changes no bytes and needs no decision.
 
 - G5-306 G5-279 stands (2026-11-29, [SEM §8]):

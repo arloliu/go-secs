@@ -1954,6 +1954,7 @@ Source: three asks of tracekeep, sent at the owner's instruction, and the plan `
 whose rulings the owner gave through tracekeep.
 Format 1.2, the JSONL schemas, masking's output and the corpus goldens are unchanged.
 Implemented by tracepack v0.16.0.
+The plan was closed with its work done in tracepack v0.16.0; its last text is at commit `937638eb`.
 
 Summary:
 - Decisions: redaction entries stay in the pack metadata for format major 1, and format 2.0 is not taken (G5-306);
