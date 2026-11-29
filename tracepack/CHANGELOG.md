@@ -16,6 +16,12 @@ Releases are tagged `tracepack/vX.Y.Z` on `main`, independently of go-secs `vX.Y
   It reads nothing back: for a segment of 100,000 redaction entries it answers in about 24 ns without allocating,
   where reopening the segment took 227 ms and allocated 338 MB (GOMAXPROCS 1).
 
+- `ExportJSONLFiltered(ctx, r, f, w)` writes the records of one pack that a `Filter` selects, as `Iterate` selects them (G5-309):
+  the canonical header line, unchanged, then each selected record's canonical line, byte for byte.
+  Its `Result` is `Iterate`'s under `ExportJSONL`'s budget rule, and a block the filter excludes by its footer summary is not read.
+  The output is not a canonical export, and nothing in it says so; the zero `Filter` gives `ExportJSONL`'s output,
+  and `ExportJSONL` is now `ExportJSONLFiltered` with it.
+
 ### Fixed
 
 - Where `int` is 32 bits, `Open` no longer panics when `WholeReadThreshold`, `HeadWindow` or `TailWindow` is above the `int` range,

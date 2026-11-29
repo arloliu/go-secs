@@ -298,7 +298,7 @@ For the log service, the consumer that writes a durable-bus capture's packs:
 ## Reading packs
 
 For readers and troubleshooters working on local files:
-`Open`, `Reader.Iterate`, `MergeIterate`, `FindTransaction`, `FindTransactions`, `NewReaderSource`, `ExportJSONL` and `Verify`.
+`Open`, `Reader.Iterate`, `MergeIterate`, `FindTransaction`, `FindTransactions`, `NewReaderSource`, `ExportJSONL`, `ExportJSONLFiltered` and `Verify`.
 
 - `Open(ctx, ra, size, opts)` opens one pack over an `io.ReaderAt`, such as an `*os.File`, which stays open while the `Reader` is used.
   `Reader.Header` returns the pack metadata, and `Reader.Iterate` yields the records a `Query` selects, in file order.
@@ -370,6 +370,10 @@ For readers and troubleshooters working on local files:
   after any error, discard what was written.
   A line may be written in several pieces, currently of at most 64 KiB each, so one line may take several `Write` calls.
   See `ExampleExportJSONL`.
+- `ExportJSONLFiltered(ctx, r, f, w)` exports only the records a `Filter` selects, as `Iterate` selects them,
+  each line byte for byte its line in the canonical export, after the canonical header line with every redaction entry.
+  Its output is not a canonical export and does not say so: mark it filtered where you keep it.
+  The zero `Filter` gives `ExportJSONL`'s output.
 - `Verify` reads every block of a pack and reports its outcome, from finalized-consistent to corrupt.
   `Reader.Verify` does the same for a `Reader` already open, under its options, and leaves it usable,
   so a pack you verify and then read is opened once.

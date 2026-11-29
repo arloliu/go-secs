@@ -348,7 +348,7 @@ func TestCheckBudgetsWriterStates(t *testing.T) {
 	})
 }
 
-// A pack whose blocks were copied raw, as Merge and WriteClose copy them, is checked by the summaries the copy kept.
+// A pack whose blocks were copied raw, as Merge copies them, is checked by the summaries the copy kept.
 func TestCheckBudgetsRawBlocks(t *testing.T) {
 	t.Parallel()
 

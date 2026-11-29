@@ -1,6 +1,6 @@
 # tracepack — canonical JSONL export
 
-Status: current (2026-11-06) — v2.44, tracepack format 1.2, schemas `tracepack-jsonl/1`, `tracepack-jsonl/2` and `tracepack-jsonl/3` (fixed, G5-280).
+Status: current (2026-11-29) — v2.45, tracepack format 1.2, schemas `tracepack-jsonl/1`, `tracepack-jsonl/2` and `tracepack-jsonl/3` (fixed, G5-280).
 Normative, language-agnostic. [FMT §15] states what the export is for; this document defines its bytes.
 
 Depends on: [FMT §1] conventions, [FMT §2] portable encoding, [FMT §4] file header, [FMT §5] TLV encoding and registries,
@@ -183,7 +183,28 @@ The `schema` value names the byte form.
   The rule above binds again from v2.43 on.
 Every later change to the output of a pack, naming a value the format adds (§3.1) included, takes a new schema value.
 
-## 10. Example (informative)
+## 10. Filtered export
+
+A filtered export writes part of one pack: the records a filter selects (G5-309).
+It is not the canonical export of §1, since its bytes depend on the filter as well as on the pack,
+and nothing in them marks it as filtered: a caller that keeps one records that it is filtered beside it, as a bundle manifest does.
+Like the canonical export, it depends on the pack's bytes and the filter alone.
+
+- **Header line**: the header line of §5, unchanged.
+  Every redaction entry of the pack metadata is written, whichever records are exported, so a masked record is never shown without its entries.
+- **Records**: the record line of §6 of each selected record, byte for byte its line in the canonical export, in the order of §7.
+  A record is selected when it satisfies every predicate the filter sets:
+  on the record header, a half-open `ts_utc_ns` range and sets of kinds, directions and epochs;
+  on the HSMS header, read from the payload ([SEM §7.4] *Evaluation*), sets of S/F pairs and of SessionIDs and one System Bytes value,
+  each failing on an unavailable field unless the filter asks for records with unavailable fields ([FMT §7.2]).
+- **Blocks read**: a block that F-2 and its F-3 summary exclude from the filter ([SEM §7.1]) is not read, so a failed block among them is not reported;
+  every other block is read as for the canonical export, a failed one left out (§7).
+- **Resource limits**: as in §7, an exporter whose own limits keep it from reading the footer, from locating a block,
+  or from reading a block the filter does not exclude, fails the export.
+- A filter that sets no predicate gives the canonical export.
+- It covers one pack: a read over several packs has versions and representatives ([SEM §7.4]), which no schema of this document expresses.
+
+## 11. Example (informative)
 
 An annotation record with seq 7, written by a writer that sets `mono_present`, with a note "a<b":
 

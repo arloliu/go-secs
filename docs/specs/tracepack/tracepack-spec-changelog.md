@@ -1,6 +1,6 @@
 # tracepack spec — change history
 
-Status: current (2026-11-06) — spec v2.44.
+Status: current (2026-11-29) — spec v2.45.
 Section numbers in each entry refer to the numbering of the version it describes.
 The finding→fix tables below are the record of every review round;
 the review reports, the texts of the applied proposals P1, P3 and P6, and the single-file v2.5 are kept outside the repository;
@@ -1947,3 +1947,26 @@ Review rounds:
 | deep spec review | converter partitioning by `equipment_id` merged two series of one piece of equipment into one capture; the corpus kept spec version 2.37 after the reset; export stability and the version of `device` were misstated | one capture per series; `spec_version` 2.43; the wording scoped to v2.43 |
 | confirmation review | partitioning by `equipment_id` and `device` still merged the series of two sources of one device | the source is part of the partition and of a reproducible `capture_id` |
 | deep code review | no production defect; the mixed-minor `device` merge test passed on an earlier differing tag; missing negative cases | the test isolates `device`; absent-versus-empty merges, the `FieldError` of a malformed `device` and a descriptor with invalid UTF-8 tested |
+
+## Changes v2.44 → v2.45: masking cost, the Writer's budget check and a filtered export (owner decisions G5-306..G5-309, 2026-11-29)
+
+Source: three asks of tracekeep, sent at the owner's instruction, and the plan `tracepack-redaction-and-export-plan.md`,
+whose rulings the owner gave through tracekeep.
+Format 1.2, the JSONL schemas, masking's output and the corpus goldens are unchanged.
+Implemented by tracepack v0.16.0.
+
+Summary:
+- Decisions: redaction entries stay in the pack metadata for format major 1, and format 2.0 is not taken (G5-306);
+  `Mask` keeps no key-derived state across calls (G5-308).
+- [GO] §3: `(*Writer).FormatVersion` and `(*Writer).CheckBudgets`, so a writer learns its pack's version and whether every reader budget admits it without reopening it (G5-307);
+  `Open` lowers its first round's sizing options to half the `int` range and drops a footer hint the range cannot hold, so it never panics where `int` is 32 bits.
+- [JSONL §10]: the filtered export, the canonical header line and the canonical lines of the records a filter selects from one pack (G5-309);
+  the example moves to §11. [GO] §3: `ExportJSONLFiltered`.
+- The overview's list of decisions reaches G5-309.
+
+Review rounds:
+
+| Round | Finding | Resolution |
+|---|---|---|
+| plan review 1 | the Writer's nil-iff promise failed where `int` is 32 bits, since `Open`'s first round could panic on positive sizing options; the Writer methods had no specified tests; the masking gate checked values but not ownership of the returned storage; the reopen benchmark had no baseline | the first round bounded in the Reader; a test matrix against a real `Open`; ownership, retention and concurrency tests; the benchmark compares two paths in one run |
+| masking review | on an error the equivalence test compared only the error text; no walker seed outgrew the path buffer | the results compared first; seeds 25 levels deep and with a three-digit index |

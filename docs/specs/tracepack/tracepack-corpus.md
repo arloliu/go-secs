@@ -1,6 +1,6 @@
 # tracepack — conformance corpus
 
-Status: current (2026-11-06) — v2.44, tracepack format 1.2, schema `tracepack-corpus/5` (fixed, G5-280).
+Status: current (2026-11-29) — v2.45, tracepack format 1.2, schema `tracepack-corpus/5` (fixed, G5-280).
 Normative.
 [FMT §16] states what the corpus holds; this document defines its files, their schemas and the vector catalogue.
 The format is documented for any reader;
