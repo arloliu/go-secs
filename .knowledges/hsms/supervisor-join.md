@@ -3,15 +3,13 @@ type: Mechanic
 title: How a shutdown joins the per-Open supervisor
 description: Why Close joins the FSM goroutine unbounded but the notifier only up to the close timeout, and why the join signals live on the supervisor rather than the connection.
 tags: [hsms, lifecycle, supervisor, close, notifier, generations]
-status: stable
-generated: {by: "claude/opus-5.5", at: 2026-09-26T07:35:00Z}
-verified:
-  - {by: "openai/gpt-5.6-terra", at: 2026-09-26T07:51:47Z}
+status: draft
+generated: {by: "claude/opus-5.6", at: 2026-12-30T15:05:00Z}
 sources:
-  - {resource: hsms/connection_lifecycle.go, digest: sha256:84c70134ab8b14a4, revision: be7a75b}
-  - {resource: hsms/supervisor.go, digest: sha256:284a00a7c36601ef, revision: a6723c0}
+  - {resource: hsms/connection_lifecycle.go, digest: sha256:4969581282017392, revision: 53924b5}
+  - {resource: hsms/supervisor.go, digest: sha256:0aee8419bec120fc, revision: 53924b5}
   - {resource: hsms/state.go, digest: sha256:f467c560ffea5807, revision: be7a75b}
-  - {resource: hsms/connection.go, digest: sha256:42714e9581c0b14e, revision: da56326}
+  - {resource: hsms/connection.go, digest: sha256:60de5f6536406864, revision: 53924b5}
   - {resource: hsms/handler_panic.go, digest: sha256:7c995367269a8805, revision: be7a75b}
   - {resource: hsms/endpoint.go, digest: sha256:8b0fd3f469ed0830, revision: a6723c0}
 ---
@@ -50,6 +48,12 @@ a failed Open's rollback waits on it at the same point.
 `joinSupervisor(s, deadline)` is the only caller of `s.stop()` in production, and both shutdown paths go through it:
 
 1. `s.stop()` closes `stopCh`; `run()` returns, which closes `notify` and `runDone`.
+   An `evClose` that is still queued is applied first, with what is queued ahead of it.
+   Nothing behind it is read, because the join below has no bound and an abandoned transport worker may keep reporting.
+   This matters when the pinned epoch was already torn down, because `e.wait()` then returns before the `evClose` is applied.
+   A reconnect `Start` that fails after TCP-up leaves that behind (`connectLoopStartFailure`):
+   its generation is torn down while the state is still `NotSelected` or `Selected`,
+   and only a queued event resets it.
 2. `<-s.runDone` — unbounded.
 3. If `notifierDone` is already closed, return nil (observed completion beats an expired deadline).
 4. Otherwise wait for `notifierDone` until `deadline`;
@@ -132,6 +136,10 @@ on a *still-running* notifier.
   before `d244104`.
 
 # Failure modes
+
+**A Close that never applies its own event.**
+If `run()` returned at `stopCh` without draining the queue, `select` could pick the stop over a waiting `evClose`.
+After a reconnect `Start` that failed following TCP-up, `State()` would then stay at `NotSelected` or `Selected` after `Close`.
 
 - Unbounded notifier join: a callback that calls Close waits for itself forever while holding `lifeMu`,
   and every later Open and Close hangs.

@@ -9,20 +9,20 @@ sources:
   - {resource: hsms/lifecycle.go, digest: sha256:5c6fef9f2a58e9f9, revision: be7a75b}
   - {resource: hsms/session.go, digest: sha256:2496fbf0a3e18e86, revision: d059562}
   - {resource: hsms/handler_panic.go, digest: sha256:7c995367269a8805, revision: be7a75b}
-  - {resource: hsms/supervisor.go, digest: sha256:284a00a7c36601ef, revision: a6723c0}
-  - {resource: hsms/connection_lifecycle.go, digest: sha256:84c70134ab8b14a4, revision: be7a75b}
+  - {resource: hsms/supervisor.go, digest: sha256:0aee8419bec120fc, revision: 53924b5}
+  - {resource: hsms/connection_lifecycle.go, digest: sha256:4969581282017392, revision: 53924b5}
   - {resource: hsms/connection_runtime.go, digest: sha256:7a7016e50475a610, revision: a28bca8}
-  - {resource: hsms/connection_send.go, digest: sha256:a7107aa76b8184e0, revision: a28bca8}
-  - {resource: hsms/connection.go, digest: sha256:42714e9581c0b14e, revision: da56326}
+  - {resource: hsms/connection_send.go, digest: sha256:1669584609dc9c19, revision: 53924b5}
+  - {resource: hsms/connection.go, digest: sha256:60de5f6536406864, revision: 53924b5}
   - {resource: hsmsss/transport.go, digest: sha256:038b98574e452c16, revision: be7a75b}
   - {resource: hsmsss/transport_control.go, digest: sha256:45d39fdb07d65eff, revision: a28bca8}
   - {resource: hsmsss/transport_active.go, digest: sha256:689f931cb195678f, revision: be7a75b}
   - {resource: hsmsss/transport_recv.go, digest: sha256:f8d35637783f58a6, revision: be7a75b}
   - {resource: hsmsss/transport_procedures.go, digest: sha256:8ef63578b72806e0, revision: be7a75b}
   - {resource: secs1/transport.go, digest: sha256:8751c0d91c45f678, revision: da56326}
-  - {resource: hsmsss/transport_control_test.go, digest: sha256:d7d97237387bbff0, revision: a28bca8}
+  - {resource: hsmsss/transport_control_test.go, digest: sha256:494f918664a6a00b, revision: 68cc12e}
   - {resource: hsmsss/integration_lifecycle_cause_test.go, digest: sha256:8edcbd4a7dcc10a1, revision: be7a75b}
-  - {resource: hsms/epoch.go, digest: sha256:d37e7574844dbd8b, revision: a28bca8}
+  - {resource: hsms/epoch.go, digest: sha256:8632e47068355edd, revision: 53924b5}
   - {resource: hsms/socket_observer.go, digest: sha256:572241fb407ab6c0, revision: be7a75b}
   - {resource: hsmsss/transport_socket.go, digest: sha256:7eb2e5f887e7f1c3, revision: be7a75b}
 ---

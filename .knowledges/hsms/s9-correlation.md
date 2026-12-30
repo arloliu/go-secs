@@ -10,8 +10,8 @@ verified:
 sources:
   - {resource: hsms/connection_runtime.go, digest: sha256:7a7016e50475a610, revision: a28bca8}
   - {resource: hsms/reply_registry.go, digest: sha256:cc7f9dab62f6ad14, revision: a28bca8}
-  - {resource: hsms/connection.go, digest: sha256:42714e9581c0b14e, revision: 2a92a5e}
-  - {resource: hsms/connection_send.go, digest: sha256:a7107aa76b8184e0, revision: a28bca8}
+  - {resource: hsms/connection.go, digest: sha256:60de5f6536406864, revision: 53924b5}
+  - {resource: hsms/connection_send.go, digest: sha256:1669584609dc9c19, revision: 53924b5}
   - {resource: secs1/transport.go, digest: sha256:8751c0d91c45f678, revision: 2a92a5e}
   - {resource: hsms/connection_config.go, digest: sha256:fe4de03d86aa7fba, revision: 88ad632}
   - {resource: hsms/data_msg.go, digest: sha256:ca18a5b197706c0e, revision: 0433b27}

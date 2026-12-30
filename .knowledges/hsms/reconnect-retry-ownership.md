@@ -8,11 +8,11 @@ generated: {by: "claude/opus-5.5", at: 2026-09-26T09:40:37Z}
 verified:
   - {by: "openai/gpt-5.6-terra", at: 2026-09-26T09:48:36Z}
 sources:
-  - {resource: hsms/connection_lifecycle.go, digest: sha256:84c70134ab8b14a4, revision: be7a75b}
-  - {resource: hsms/epoch.go, digest: sha256:d37e7574844dbd8b, revision: a28bca8}
-  - {resource: hsms/connection.go, digest: sha256:42714e9581c0b14e, revision: da56326}
+  - {resource: hsms/connection_lifecycle.go, digest: sha256:4969581282017392, revision: 53924b5}
+  - {resource: hsms/epoch.go, digest: sha256:8632e47068355edd, revision: 53924b5}
+  - {resource: hsms/connection.go, digest: sha256:60de5f6536406864, revision: 53924b5}
   - {resource: hsms/connection_metrics.go, digest: sha256:87b11ae3785c0870, revision: 2a92a5e}
-  - {resource: hsms/supervisor.go, digest: sha256:284a00a7c36601ef, revision: a6723c0}
+  - {resource: hsms/supervisor.go, digest: sha256:0aee8419bec120fc, revision: 53924b5}
   - {resource: hsms/transport.go, digest: sha256:8e0ca0744b8527b9, revision: be7a75b}
 ---
 

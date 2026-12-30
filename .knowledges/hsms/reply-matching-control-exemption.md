@@ -6,7 +6,7 @@ tags: [hsms, reply-correlation, e37, control]
 status: draft
 generated: {by: "claude/opus-5.6", at: 2026-12-30T12:00:00Z}
 sources:
-  - {resource: hsms/connection_send.go, digest: sha256:a7107aa76b8184e0, revision: a28bca8}
+  - {resource: hsms/connection_send.go, digest: sha256:1669584609dc9c19, revision: 53924b5}
   - {resource: hsms/reply_registry.go, digest: sha256:cc7f9dab62f6ad14, revision: a28bca8}
   - {resource: hsms/connection_runtime.go, digest: sha256:7a7016e50475a610, revision: a28bca8}
   - {resource: hsms/session.go, digest: sha256:2496fbf0a3e18e86, revision: d059562}
@@ -14,7 +14,7 @@ sources:
   - {resource: hsms/reply_matching_test.go, digest: sha256:6022e0a72f58e295, revision: a28bca8}
   - {resource: hsmsss/integration_reply_matching_test.go, digest: sha256:ba4ee4081ce48450, revision: a28bca8}
   - {resource: hsmsss/integration_orphan_control_rsp_test.go, digest: sha256:630da2a164739532, revision: 2a92a5e}
-  - {resource: hsmsss/harness_endpoint_test.go, digest: sha256:4db1d08cd272c0fc, revision: 2a92a5e}
+  - {resource: hsmsss/harness_endpoint_test.go, digest: sha256:6eb6ec3c7cbf6dbb, revision: 68cc12e}
   - {resource: hsmsss/transport_recv.go, digest: sha256:f8d35637783f58a6, revision: 2a92a5e}
   - {resource: hsmsss/transport_control.go, digest: sha256:45d39fdb07d65eff, revision: a28bca8}
   - {resource: hsmsss/transport_active.go, digest: sha256:689f931cb195678f, revision: 2a92a5e}

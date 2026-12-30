@@ -1,16 +1,16 @@
 ---
 type: Mechanic
 title: How the three synchronous commits are fenced against an ended generation
-description: Why TCP-up, Select-accepted, and Select-lost commit under a lock instead of relying on the queue-side generation match, the liveness-and-identity rule every gate applies, the validated id a commit's report carries onto the queue, the refusal each producer reports, and the unnamed calls the fence cannot tell apart.
+description: Why TCP-up, Select-accepted, and Select-lost commit under a lock instead of relying on the queue-side generation match, when a Close shuts that lock to them, the liveness-and-identity rule every gate applies, the validated id a commit's report carries onto the queue, the refusal each producer reports, and the unnamed calls the fence cannot tell apart.
 tags: [hsms, hsmsss, lifecycle, supervisor, generation, concurrency]
 status: draft
-generated: {by: "claude/opus-5.6", at: 2026-12-30T12:00:00Z}
+generated: {by: "claude/opus-5.6", at: 2026-12-30T15:05:00Z}
 sources:
-  - {resource: hsms/supervisor.go, digest: sha256:284a00a7c36601ef, revision: a6723c0}
-  - {resource: hsms/connection_lifecycle.go, digest: sha256:84c70134ab8b14a4, revision: be7a75b}
+  - {resource: hsms/supervisor.go, digest: sha256:0aee8419bec120fc, revision: 53924b5}
+  - {resource: hsms/connection_lifecycle.go, digest: sha256:4969581282017392, revision: 53924b5}
   - {resource: hsms/connection_runtime.go, digest: sha256:7a7016e50475a610, revision: a28bca8}
-  - {resource: hsms/connection.go, digest: sha256:42714e9581c0b14e, revision: da56326}
-  - {resource: hsms/epoch.go, digest: sha256:d37e7574844dbd8b, revision: a28bca8}
+  - {resource: hsms/connection.go, digest: sha256:60de5f6536406864, revision: 53924b5}
+  - {resource: hsms/epoch.go, digest: sha256:8632e47068355edd, revision: 53924b5}
   - {resource: hsms/transport.go, digest: sha256:8e0ca0744b8527b9, revision: be7a75b}
   - {resource: hsmsss/transport.go, digest: sha256:038b98574e452c16, revision: be7a75b}
   - {resource: hsmsss/transport_control.go, digest: sha256:45d39fdb07d65eff, revision: a28bca8}
@@ -54,12 +54,28 @@ so the state a stale CAS expects can legitimately reappear underneath it (plain 
 
 The fence is `connection.genGate`, a `sync.RWMutex`:
 `connection.commitGate` (for `CommitSelectLost`), `connection.tcpUpCommitGate` (for `CommitConnected`), or `connection.selectCommitGate` (for `CommitSelected`) takes RLock across {resolve `cur`, verify liveness, CAS},
-and `epoch.markEnded` takes Lock for a single atomic store at the top of `epoch.teardown`.
+and `epoch.markEnded` takes Lock for a single atomic store, at the top of `epoch.teardown` at the latest
+(`epoch.markEndedIf` adds the state read below to that section).
 The two are therefore mutually exclusive, and every successor publish is downstream of the join teardown starts,
 so a commit that observed its generation un-ended completed its CAS before any successor could exist.
-The gate is held across atomic operations and `epoch.connMu` only — never a log call, a channel send, or a Wait —
+The gate is held across atomic operations, `epoch.connMu`, and the mutex of `epoch.owed` only — never a log call, a channel send, or a Wait —
 so it cannot close a cycle against the bounded teardown join.
 `supervisor.commitFrom` issues the follow-up `injectFrom` AFTER the gate is released, because `inject` can block on a full queue.
+
+**A Close that finds `NotConnected` ends its generation at once, before the teardown.**
+That generation may not have had its TCP-up yet, `evClose` from `NotConnected` stores nothing,
+and the supervisor ignores every later event, so nothing would undo a link admitted after the state was read.
+`supervisor.loadState` therefore reads the state and latches `ended` in one Lock section (`epoch.markEndedIf`):
+a TCP-up landed before the read and the transition drops it, or the gate refuses it.
+Two separate sections would not do:
+a link that comes up between them would be dropped with its generation already ended, so its farewell would run without reply delivery.
+
+From `NotSelected` or `Selected` a live generation keeps the latch in the teardown, on purpose
+(a failed Open's rollback has latched it before its `evClose`).
+The store is enough there, because `epoch.tcpUpAdmitted` refuses a second TCP-up on the same generation,
+and the teardown comes after the farewell, whose write can block for up to `farewellWriteTimeout`.
+Every `liveEpoch` caller refuses its work once `ended` is latched,
+so an earlier latch would drop a reply that arrives during that write.
 
 `epoch.ended` is a SEPARATE axis from `epoch.id`, and TCP-up is where the difference shows.
 `CommitConnected` CASes out of `NotConnected`, the state a generation that ended leaves behind,
@@ -176,6 +192,15 @@ the exact state a live `CommitSelected` CAS expects;
 dropping the `ended` check from `selectCommitGate` lets a straggler's Select commit move that dead link to `Selected`.
 
 
+**A link admitted while a Close is applied.**
+With a read outside the latch's Lock section, a first TCP-up can commit behind the state the Close acts on.
+The Close still tears the generation down and returns,
+but `State()` stays at `NotSelected`, or `Selected` for a transport that selects at once such as `secs1`, until the next `Open`.
+
+**A linktest failure caused by a Close.**
+Latching `ended` for every Close, not only one that finds `NotConnected`, drops a `Linktest.rsp` that arrives during the farewell.
+The request then waits out T6 and is counted as a failure of a link that worked.
+
 **A late unnamed commit applied to the successor.**
 An unnamed `CommitSelected()`, `SelectLost()`, or `TCPUp()` made only AFTER the successor is current is validated against the successor
 and commits if its remaining guards pass (the state CAS; for TCP-up also the one-admission guard).
@@ -192,9 +217,10 @@ a transport whose `Stop` does not close the socket it handed to `TCPUp` leaks it
 
 - the fence: `hsms/connection.go` → `genGate`;
   `hsms/connection_lifecycle.go` → `commitGate`, `tcpUpCommitGate`, `selectCommitGate`, `publishSocket`, `commitTCPUp`, `connectLoopStartFailure`;
-  `hsms/epoch.go` → `epoch.ended`, `epoch.markEnded`, `epoch.tcpUpAdmitted`, `epoch.tcpUpCommitted`
+  `hsms/epoch.go` → `epoch.ended`, `epoch.markEnded`, `epoch.markEndedIf`, `epoch.tcpUpAdmitted`, `epoch.tcpUpCommitted`
 - the validated id and the follow-up: `hsms/supervisor.go` → `commitFrom`, `commitGate`, `selectGate`, `tcpUpCommitGate`, `testHookBeforeEnqueue`, `CommitConnectedFromGeneration`, `CommitSelectedFromGeneration`, `CommitSelectLostFromGeneration`;
   `hsms/connection_runtime.go` → `commitSelectAccepted`, `commitSelectLost`
+- the Close side: `hsms/supervisor.go` → `loadState`; `hsms/connection_lifecycle.go` → `writeFarewellSeparate`, `liveEpoch`
 - the documented contract: `hsms/transport.go` → `TransportRuntime`
 - transport side: `hsmsss/transport_control.go` → `transport.tcpUp`, `transport.selectLost`, `handleDeselectReq`;
   `hsmsss/transport_socket.go` → `(*transport).adoptSocket`;
