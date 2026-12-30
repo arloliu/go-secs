@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `hsmsss.WithProxy` connects an active connection to its equipment through an HSMS proxy,
+  which keeps the link to the equipment up while the client restarts.
+  The connection names the equipment to the proxy with an HTTP `CONNECT` on every dial, and speaks HSMS on the same socket after a `200`.
+  `hsmsss.ProxySettings` can send timers, linktest values and limits for the proxy's side of the link.
+
 ### Fixed
 
 - `hsms`: a data reply no longer completes a waiting Select, Deselect or Linktest that has the same System Bytes,

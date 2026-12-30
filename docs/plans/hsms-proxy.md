@@ -494,8 +494,13 @@ cfg, err := hsmsss.NewConfig("10.0.0.1", 5000, // the equipment, as without a pr
   These always have a value, if only the default, so the proxy's file would never count.
 - The proxy is dialed with the configured dialer whether `WithDialer` comes before or after this option.
 - Any other status is a dial error that contains the status and the proxy's reason.
-  So is an answer that is not well-formed HTTP/1, that is longer than 8 KiB, or that has data behind the `200`:
+  So is an answer that is not well-formed HTTP/1, that is longer than 8 KiB, or that comes with data behind the `200`:
   the proxy sends nothing before the client's `Select.req`.
+  Data that arrives after the `200` was read goes to the HSMS connection, which judges it like that of any peer.
+  As `net/http` does, the client ignores the text behind the status code of a `200`.
+- The reason is the first line of the answer's body.
+  It counts with a `Content-Length` and without one, because `net/http` sends none when it answers by itself;
+  a chunked body gives no reason.
 - go-secs treats it as any failed dial, and the option adds no retry of its own:
   - a reconnect tries again;
   - the first `Open` tries again in the background with `OpenBackground`, and returns the error with `OpenWaitSelected`;

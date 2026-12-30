@@ -26,6 +26,8 @@ type Config struct {
 	dial           DialFunc
 	listen         ListenFunc
 	connectTimeout time.Duration // 0 = unbounded (OS default); >0 bounds each active dial attempt
+	proxyAddr      string        // "" = dial the peer directly; otherwise see WithProxy
+	proxyHeader    string        // the header lines of the CONNECT that carry the settings of WithProxy
 }
 
 // Option is a functional option that mutates a [Config].
@@ -85,6 +87,11 @@ func (c *Config) apply(opts ...Option) error {
 		}
 	}
 
+	// Checked last, because a later role option replaces an earlier one.
+	if scratch.proxyAddr != "" && !scratch.active {
+		errs = append(errs, errors.New("WithProxy: only an active connection can use a proxy"))
+	}
+
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
@@ -122,6 +129,7 @@ func WithPassive() Option {
 //
 // Passing nil is a configuration error.
 // This option affects the active (dialing) role only; the passive role always listens on the configured TCP endpoint.
+// With [WithProxy], dial is called with the address of the proxy.
 //
 // Keep-alive on a socket from a custom dialer is the caller's responsibility
 // unless [WithTCPKeepAlive] is set and the socket is a *net.TCPConn.
@@ -151,6 +159,7 @@ func WithDialer(dial DialFunc) Option {
 //
 // This affects the active (dialing) role only.
 // It composes with WithDialer: the deadline wraps whatever DialFunc is configured.
+// With [WithProxy] it also covers the wait for the proxy's answer.
 // A negative d is a configuration error.
 func WithConnectTimeout(d time.Duration) Option {
 	return func(c *Config) error {

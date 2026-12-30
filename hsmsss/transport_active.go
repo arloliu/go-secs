@@ -144,7 +144,7 @@ func selectStatus(msg hsms.Message) byte {
 	return h[3]
 }
 
-// startActive dials the configured host:port (via the configured dialer), applies TCP keep-alive if
+// startActive dials the configured host:port (via the configured dialer and proxy), applies TCP keep-alive if
 // set (a no-op for a non-TCP conn), stores the net.Conn, calls rt.TCPUp, and spawns BOTH the recv
 // loop and the active Select
 // procedure (§6.3). ctx is the generation-lifetime ctx (teardown cancels it); it scopes the
@@ -185,7 +185,7 @@ func (t *transport) startActive(ctx context.Context) error {
 		defer boundCancel()
 	}
 
-	conn, err := t.cfg.dial(dialCtx, "tcp", addr)
+	conn, err := t.cfg.dialPeer(dialCtx, addr)
 	if err != nil {
 		return fmt.Errorf("hsmsss: dial %s: %w", addr, err)
 	}
