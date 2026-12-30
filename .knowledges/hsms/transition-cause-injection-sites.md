@@ -16,7 +16,7 @@ sources:
   - {resource: hsms/connection.go, digest: sha256:60de5f6536406864, revision: 53924b5}
   - {resource: hsmsss/transport.go, digest: sha256:038b98574e452c16, revision: be7a75b}
   - {resource: hsmsss/transport_control.go, digest: sha256:45d39fdb07d65eff, revision: a28bca8}
-  - {resource: hsmsss/transport_active.go, digest: sha256:689f931cb195678f, revision: be7a75b}
+  - {resource: hsmsss/transport_active.go, digest: sha256:811f9ed7b12f299f, revision: d5217bb}
   - {resource: hsmsss/transport_recv.go, digest: sha256:f8d35637783f58a6, revision: be7a75b}
   - {resource: hsmsss/transport_procedures.go, digest: sha256:8ef63578b72806e0, revision: be7a75b}
   - {resource: secs1/transport.go, digest: sha256:8751c0d91c45f678, revision: da56326}

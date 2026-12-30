@@ -8,7 +8,7 @@ generated: {by: "claude/sonnet-5.5", at: 2026-09-30T10:40:00Z}
 verified:
   - {by: "openai/gpt-5.6-terra", at: 2026-09-30T10:57:45Z}
 sources:
-  - {resource: hsmsss/transport_active.go, digest: sha256:689f931cb195678f, revision: be7a75b}
+  - {resource: hsmsss/transport_active.go, digest: sha256:811f9ed7b12f299f, revision: d5217bb}
   - {resource: hsms/connection_lifecycle.go, digest: sha256:4969581282017392, revision: 53924b5}
   - {resource: hsms/control_msg.go, digest: sha256:847dad3406c4d87c, revision: be7a75b}
   - {resource: hsmsss/transport_control.go, digest: sha256:45d39fdb07d65eff, revision: a28bca8}

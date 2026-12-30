@@ -1,5 +1,8 @@
 # Log
 
+## 2026-12-31
+* Digest/revision-only refresh to `d5217bb`, prose untouched, for the active dial that can go through a proxy: [How the recv path's responses and requests are bound to a generation on the wire](/hsms/generation-bound-wire-sends.md), [How a queued report from an ended generation is kept off its successor](/hsms/generation-report-fence.md), [How Close interrupts a blocked Open](/hsms/open-close-abort.md), [The reply registry's two-legged control exemption](/hsms/reply-matching-control-exemption.md), [How the three synchronous commits are fenced against an ended generation](/hsms/synchronous-commit-gate.md), [The transaction observer's two chokepoints, its isData gate, and its outcome classifier](/hsms/transaction-observer-chokepoints.md), [Where a TransitionCause is chosen, and why one transition can swallow another's cause](/hsms/transition-cause-injection-sites.md), [Activity stamps — the state behind linktest suppression](/hsmsss/activity-stamps.md), [Where the HSMS-SS profile overrides the generic core](/hsmsss/e37-1-narrows-e37-generic.md), [Linktest teardown exclusion covers cancellation propagation and stale generations](/hsmsss/linktest-teardown-exemption.md).
+
 ## 2026-12-30
 * **Update**: [How the three synchronous commits are fenced against an ended generation](/hsms/synchronous-commit-gate.md) a Close that finds `NotConnected` ends its generation in the same gate section as the state read; the gate also nests the `epoch.owed` mutex; draft.
 * **Update**: [How a shutdown joins the per-Open supervisor](/hsms/supervisor-join.md) `run()` applies a queued `evClose` when it is stopped; draft.

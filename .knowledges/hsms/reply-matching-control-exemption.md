@@ -17,7 +17,7 @@ sources:
   - {resource: hsmsss/harness_endpoint_test.go, digest: sha256:6eb6ec3c7cbf6dbb, revision: 68cc12e}
   - {resource: hsmsss/transport_recv.go, digest: sha256:f8d35637783f58a6, revision: 2a92a5e}
   - {resource: hsmsss/transport_control.go, digest: sha256:45d39fdb07d65eff, revision: a28bca8}
-  - {resource: hsmsss/transport_active.go, digest: sha256:689f931cb195678f, revision: 2a92a5e}
+  - {resource: hsmsss/transport_active.go, digest: sha256:811f9ed7b12f299f, revision: d5217bb}
 ---
 
 # What it does
