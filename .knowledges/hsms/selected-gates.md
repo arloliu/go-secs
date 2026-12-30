@@ -3,13 +3,11 @@ type: Mechanic
 title: The B1/B2 Selected gates on the send path
 description: What stops a data send when the session is not Selected, and why one check is not enough.
 tags: [hsms, send, state-machine, e37]
-status: stable
-generated: {by: "claude/sonnet-5.5", at: 2026-09-30T10:40:00Z}
-verified:
-  - {by: "openai/gpt-5.6-terra", at: 2026-09-30T10:58:06Z}
+status: draft
+generated: {by: "claude/opus-5.6", at: 2026-12-30T12:00:00Z}
 sources:
-  - {resource: hsms/connection_send.go, digest: sha256:0c55541698a8bd5d, revision: 88ad632}
-  - {resource: hsms/supervisor.go, digest: sha256:597d3ffbcb56fb87, revision: be7a75b}
+  - {resource: hsms/connection_send.go, digest: sha256:a7107aa76b8184e0, revision: a28bca8}
+  - {resource: hsms/supervisor.go, digest: sha256:6503d966a4eeeca3, revision: a28bca8}
 ---
 
 # What it does
@@ -26,8 +24,9 @@ if the message is a data message and `IsSelected()` is false, the send returns `
 `IsSelected` reads the supervisor's lock-free atomic state,
 so the gate costs an atomic load on the hot path and nil-guards a supervisor that does not exist yet.
 
-**B2** runs inside `writeFrame`, under the epoch's write mutex — the same lock that serialises frames onto the wire.
-It re-checks Selected after acquiring that mutex,
+**B2** runs inside `writeFrameLocked`, which `writeFrame` calls under the epoch's write mutex — the same lock that serialises frames onto the wire.
+It re-checks Selected after acquiring that mutex, and also refuses data for which `writeFrame` had just found the link not Selected
+(see [how the Select.rsp stays ahead of data](/hsms/select-rsp-before-data.md)),
 catching a state change that happened before the check, including one that landed while this write was waiting for another writer to release the mutex.
 It narrows the B1-to-write race; it does not eliminate it.
 `(*supervisor).commitFrom` changes state with a bare CAS on an atomic, not under `writeMu`,
@@ -35,7 +34,7 @@ so a Deselect can still land in the instructions between B2's `IsSelected()` che
 
 Every refusal funnels through `dropNotSelected`, the single chokepoint (B3) that increments `DataMsgDropNotSelectedCount` exactly once and emits a rate-limited warning.
 There are four B1/B2 gate *code sites*, not two:
-`sendWaitReplyOn` (the shared body behind `sendWaitReply` and the generation-bound `WriteMessageFromGeneration`), `sendNoReplyOn` (the shared body behind `sendNoReply` and `WriteMessageNoReply`), `enqueueAsync` (the shared body behind `SendAsync` and the generation-bound `SendAsyncFromGeneration`), plus the B2 re-check inside `writeFrame`.
+`sendWaitReplyOn` (the shared body behind `sendWaitReply` and the generation-bound `WriteMessageFromGeneration`), `sendNoReplyOn` (the shared body behind `sendNoReply` and `WriteMessageNoReply`), `enqueueAsync` (the shared body behind `SendAsync` and the generation-bound `SendAsyncFromGeneration`), plus the B2 re-check inside `writeFrameLocked`.
 Every one of them must route through the chokepoint or the counter silently under-reports.
 
 # Invariants
@@ -59,7 +58,7 @@ Every one of them must route through the chokepoint or the counter silently unde
 
 - the pre-write gate: `hsms/connection_send.go` → `(*connection).IsSelected`
 - the counted chokepoint: `hsms/connection_send.go` → `(*connection).dropNotSelected`
-- the write-boundary re-check, under the epoch write mutex: `hsms/connection_send.go` → `(*connection).writeFrame`
+- the write-boundary re-check, under the epoch write mutex: `hsms/connection_send.go` → `(*connection).writeFrameLocked`
 - the gate code sites: `hsms/connection_send.go` → `(*connection).sendWaitReplyOn`, `(*connection).sendNoReplyOn`, `(*connection).enqueueAsync`
 - the entry points that reuse them: `hsms/connection_send.go` → `(*connection).sendWaitReply`, `(*connection).sendNoReply`, `(*connection).WriteMessageNoReply`, `(*connection).WriteMessageFromGeneration`, `(*connection).SendAsync`, `(*connection).SendAsyncFromGeneration`
 - the async B2 refusal path, which reports to the error handler rather than the enqueue caller: `hsms/connection_send.go` → `(*connection).drainSendCh`

@@ -3,25 +3,23 @@ type: Mechanic
 title: How a queued report from an ended generation is kept off its successor
 description: How a disconnect, T7 expiry, or commit follow-up that speaks for one generation is bound to it on the FSM queue — the epoch identity, the report-side and queue-side checks, the report-time binding of unnamed reports, and how the generation capability reaches hsms from a transport package.
 tags: [hsms, hsmsss, lifecycle, supervisor, generation, concurrency]
-status: stable
-generated: {by: "claude/opus-5.5", at: 2026-09-26T11:59:29Z}
-verified:
-  - {by: "openai/gpt-5.6-terra", at: 2026-09-26T12:04:05Z}
+status: draft
+generated: {by: "claude/opus-5.6", at: 2026-12-30T12:00:00Z}
 sources:
-  - {resource: hsms/supervisor.go, digest: sha256:597d3ffbcb56fb87, revision: be7a75b}
+  - {resource: hsms/supervisor.go, digest: sha256:6503d966a4eeeca3, revision: a28bca8}
   - {resource: hsms/connection_lifecycle.go, digest: sha256:84c70134ab8b14a4, revision: be7a75b}
-  - {resource: hsms/connection_runtime.go, digest: sha256:7e522b23c55a811d, revision: 88ad632}
+  - {resource: hsms/connection_runtime.go, digest: sha256:7a7016e50475a610, revision: a28bca8}
   - {resource: hsms/connection.go, digest: sha256:42714e9581c0b14e, revision: da56326}
-  - {resource: hsms/epoch.go, digest: sha256:d6cc2283dd4d5e58, revision: be7a75b}
+  - {resource: hsms/epoch.go, digest: sha256:d37e7574844dbd8b, revision: a28bca8}
   - {resource: hsms/handler_panic.go, digest: sha256:7c995367269a8805, revision: be7a75b}
   - {resource: hsms/transport.go, digest: sha256:8e0ca0744b8527b9, revision: be7a75b}
   - {resource: hsmsss/transport.go, digest: sha256:038b98574e452c16, revision: be7a75b}
-  - {resource: hsmsss/transport_control.go, digest: sha256:ad8c57da5652a769, revision: be7a75b}
+  - {resource: hsmsss/transport_control.go, digest: sha256:45d39fdb07d65eff, revision: a28bca8}
   - {resource: hsmsss/transport_active.go, digest: sha256:689f931cb195678f, revision: be7a75b}
   - {resource: hsmsss/transport_passive.go, digest: sha256:f00a1ae9c47094d4, revision: be7a75b}
   - {resource: secs1/transport.go, digest: sha256:8751c0d91c45f678, revision: da56326}
-  - {resource: internal/gencap/gencap.go, digest: sha256:b7a6e492698ff6d3, revision: be7a75b}
-  - {resource: hsmsss/transport_control_test.go, digest: sha256:d7d6115539bd3043, revision: be7a75b}
+  - {resource: internal/gencap/gencap.go, digest: sha256:303c2541c1d85c1e, revision: a28bca8}
+  - {resource: hsmsss/transport_control_test.go, digest: sha256:d7d97237387bbff0, revision: a28bca8}
 ---
 
 # What it does
@@ -113,8 +111,9 @@ so it is matched like any named report
 and prefers it over the cause-only `causeRuntime` path when present.
 `genRuntime` and hsms's `genCapability` are local aliases of one
 `gencap.GenerationRuntime[hsms.Message, hsms.TransitionCause]` instantiation —
-ten methods:
+eleven methods:
 the `CurrentGeneration` accessor, five `*FromGeneration` report/commit methods,
+`CommitSelectedOwingFromGeneration` for the responder's Select commit (see [how the Select.rsp stays ahead of data](/hsms/select-rsp-before-data.md)),
 two generation-named send methods (`SendAsyncFromGeneration` / `WriteMessageFromGeneration`),
 and two generation-named INBOUND methods (`DeliverOwnedFrameFromGeneration` / `RouteReplyFromGeneration`,
 which fence admission of a frame/reply to the generation whose recv goroutine actually read it) —

@@ -8,21 +8,21 @@ generated: {by: "claude/opus-5.5", at: 2026-10-24T01:00:00Z}
 verified:
   - {by: "openai/gpt-6-astra", at: 2026-10-23T19:40:56Z}
 sources:
-  - {resource: hsms/connection_runtime.go, digest: sha256:7e522b23c55a811d, revision: 88ad632}
+  - {resource: hsms/connection_runtime.go, digest: sha256:7a7016e50475a610, revision: a28bca8}
   - {resource: hsms/connection_lifecycle.go, digest: sha256:84c70134ab8b14a4, revision: 2a92a5e}
   - {resource: hsms/connection.go, digest: sha256:42714e9581c0b14e, revision: 2a92a5e}
   - {resource: hsms/session.go, digest: sha256:2496fbf0a3e18e86, revision: d059562}
   - {resource: hsms/handler_panic.go, digest: sha256:7c995367269a8805, revision: 2a92a5e}
   - {resource: hsms/data_msg.go, digest: sha256:ca18a5b197706c0e, revision: 0433b27}
-  - {resource: hsms/epoch.go, digest: sha256:d6cc2283dd4d5e58, revision: 2a92a5e}
-  - {resource: hsms/connection_send.go, digest: sha256:0c55541698a8bd5d, revision: 88ad632}
+  - {resource: hsms/epoch.go, digest: sha256:d37e7574844dbd8b, revision: a28bca8}
+  - {resource: hsms/connection_send.go, digest: sha256:a7107aa76b8184e0, revision: a28bca8}
   - {resource: hsms/connection_metrics.go, digest: sha256:87b11ae3785c0870, revision: 2a92a5e}
-  - {resource: hsms/supervisor.go, digest: sha256:597d3ffbcb56fb87, revision: 2a92a5e}
+  - {resource: hsms/supervisor.go, digest: sha256:6503d966a4eeeca3, revision: a28bca8}
   - {resource: hsmsss/transport_recv.go, digest: sha256:f8d35637783f58a6, revision: 2a92a5e}
-  - {resource: hsmsss/transport_control.go, digest: sha256:ad8c57da5652a769, revision: 2a92a5e}
+  - {resource: hsmsss/transport_control.go, digest: sha256:45d39fdb07d65eff, revision: a28bca8}
   - {resource: hsmsss/transport.go, digest: sha256:038b98574e452c16, revision: 2a92a5e}
   - {resource: hsmsss/metrics.go, digest: sha256:e822f4b53757800e, revision: 2a92a5e}
-  - {resource: internal/gencap/gencap.go, digest: sha256:b7a6e492698ff6d3, revision: 2a92a5e}
+  - {resource: internal/gencap/gencap.go, digest: sha256:303c2541c1d85c1e, revision: a28bca8}
   - {resource: secs1/transport.go, digest: sha256:8751c0d91c45f678, revision: 2a92a5e}
   - {resource: hsmsss/transport_socket.go, digest: sha256:7eb2e5f887e7f1c3, revision: 2a92a5e}
 ---

@@ -1,5 +1,15 @@
 # Log
 
+## 2026-12-30
+* **Creation**: [How the Select.rsp stays ahead of data](/hsms/select-rsp-before-data.md) the list of queued control messages and the data write that flushes it; draft.
+* **Update**: [The reply registry's two-legged control exemption](/hsms/reply-matching-control-exemption.md) a data message, or a Reject.req that names one, now misses a control registration; draft.
+* **Update**: [How a reply wait ends with at most one result](/hsms/reply-wait-claim.md) the same miss, among the checks before the claim; draft.
+* **Update**: [The generation report fence](/hsms/generation-report-fence.md) the capability has an eleventh method; draft.
+* **Update**: [The synchronous commit gate](/hsms/synchronous-commit-gate.md) names the write side that orders the Select.rsp; draft.
+* **Update**: [selected gates](/hsms/selected-gates.md) and [stale-epoch write guard](/hsms/stale-epoch-write-guard.md) the write body moved to `writeFrameLocked`; draft.
+* The write-failure pointers of the send error accounting, transaction observer, transition cause and linktest teardown entries name `writeFrameLocked`; no claim changed.
+* Digest/revision-only refresh to `a28bca8`, prose untouched: [How a shutdown joins the per-Open supervisor](/hsms/supervisor-join.md), [How the recv path's responses and requests are bound to a generation on the wire](/hsms/generation-bound-wire-sends.md), [How a user callback's panic or Goexit is contained](/hsms/handler-panic-goexit-isolation.md), [The inbound generation fence](/hsms/inbound-generation-fence.md), [The W-bit inflight gauge](/hsms/inflight-gauge.md), [The send-side MaxMessageSize ceiling's enforcement topology](/hsms/max-message-size-ceiling.md), [How Close interrupts a blocked Open](/hsms/open-close-abort.md), [Reconnect backoff scope — what resets it, and what doesn't](/hsms/reconnect-backoff-scope.md), [Who owns the reconnect retry after a failed Start](/hsms/reconnect-retry-ownership.md), [Where an inbound S9 is correlated to a waiting send](/hsms/s9-correlation.md), [Send error accounting — which outcomes count](/hsms/send-error-accounting.md), [The transaction observer's two chokepoints, its isData gate, and its outcome classifier](/hsms/transaction-observer-chokepoints.md), [Where a TransitionCause is chosen, and why one transition can swallow another's cause](/hsms/transition-cause-injection-sites.md), [Activity stamps — the state behind linktest suppression](/hsmsss/activity-stamps.md), [Where the HSMS-SS profile overrides the generic core](/hsmsss/e37-1-narrows-e37-generic.md), [Linktest teardown exclusion covers cancellation propagation and stale generations](/hsmsss/linktest-teardown-exemption.md).
+
 ## 2026-10-24
 * **Update**: the seven draft entries from the 2026-10-23 sync verified against source at `2a92a5e` by `openai/gpt-6-astra`.
   Each failed the first pass and was corrected: overstated claims narrowed, missing sources added, history narration removed,

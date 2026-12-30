@@ -3,26 +3,24 @@ type: Mechanic
 title: How the three synchronous commits are fenced against an ended generation
 description: Why TCP-up, Select-accepted, and Select-lost commit under a lock instead of relying on the queue-side generation match, the liveness-and-identity rule every gate applies, the validated id a commit's report carries onto the queue, the refusal each producer reports, and the unnamed calls the fence cannot tell apart.
 tags: [hsms, hsmsss, lifecycle, supervisor, generation, concurrency]
-status: stable
-generated: {by: "claude/sonnet-5.5", at: 2026-09-30T10:37:06Z}
-verified:
-  - {by: "openai/gpt-5.6-terra", at: 2026-09-30T10:57:34Z}
+status: draft
+generated: {by: "claude/opus-5.6", at: 2026-12-30T12:00:00Z}
 sources:
-  - {resource: hsms/supervisor.go, digest: sha256:597d3ffbcb56fb87, revision: be7a75b}
+  - {resource: hsms/supervisor.go, digest: sha256:6503d966a4eeeca3, revision: a28bca8}
   - {resource: hsms/connection_lifecycle.go, digest: sha256:84c70134ab8b14a4, revision: be7a75b}
-  - {resource: hsms/connection_runtime.go, digest: sha256:7e522b23c55a811d, revision: 88ad632}
+  - {resource: hsms/connection_runtime.go, digest: sha256:7a7016e50475a610, revision: a28bca8}
   - {resource: hsms/connection.go, digest: sha256:42714e9581c0b14e, revision: da56326}
-  - {resource: hsms/epoch.go, digest: sha256:d6cc2283dd4d5e58, revision: be7a75b}
+  - {resource: hsms/epoch.go, digest: sha256:d37e7574844dbd8b, revision: a28bca8}
   - {resource: hsms/transport.go, digest: sha256:8e0ca0744b8527b9, revision: be7a75b}
   - {resource: hsmsss/transport.go, digest: sha256:038b98574e452c16, revision: be7a75b}
-  - {resource: hsmsss/transport_control.go, digest: sha256:ad8c57da5652a769, revision: be7a75b}
+  - {resource: hsmsss/transport_control.go, digest: sha256:45d39fdb07d65eff, revision: a28bca8}
   - {resource: hsmsss/transport_active.go, digest: sha256:689f931cb195678f, revision: be7a75b}
   - {resource: hsmsss/transport_passive.go, digest: sha256:f00a1ae9c47094d4, revision: be7a75b}
   - {resource: hsmsss/transport_procedures.go, digest: sha256:8ef63578b72806e0, revision: be7a75b}
   - {resource: secs1/transport.go, digest: sha256:8751c0d91c45f678, revision: da56326}
   - {resource: hsmsss/transport_socket.go, digest: sha256:7eb2e5f887e7f1c3, revision: be7a75b}
   - {resource: hsms/socket_observer.go, digest: sha256:572241fb407ab6c0, revision: be7a75b}
-  - {resource: internal/gencap/gencap.go, digest: sha256:b7a6e492698ff6d3, revision: be7a75b}
+  - {resource: internal/gencap/gencap.go, digest: sha256:303c2541c1d85c1e, revision: a28bca8}
 ---
 
 # What it does
@@ -43,6 +41,8 @@ the queue-side match itself is in [how a queued report from an ended generation 
 transport's own goroutine and only THEN enqueue their event.
 That synchrony is the §7.D invariant — `IsSelected()` must be true before the responder writes `Select.rsp` —
 so it cannot be moved onto the queue.
+Data that could overtake that `Select.rsp` is held behind it on the write side instead,
+see [how the Select.rsp stays ahead of data](/hsms/select-rsp-before-data.md).
 It also means there is no later point at which the generation answer can be re-taken:
 whatever check the caller makes, the CAS follows it on the same goroutine.
 
