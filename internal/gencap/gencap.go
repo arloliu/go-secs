@@ -25,6 +25,14 @@ type GenerationRuntime[M any, C any] interface {
 	TCPUpFromGeneration(gen uint64, conn net.Conn) bool
 	TCPDownFromGeneration(gen uint64, cause error, transitionCause C)
 	CommitSelectedFromGeneration(gen uint64) bool
+
+	// CommitSelectedOwingFromGeneration is CommitSelectedFromGeneration for the side that answers the Select.
+	// rsp is the status-0 Select.rsp the transport sends if the commit succeeds.
+	// Until rsp is on the wire, the core writes it ahead of the first data message,
+	// so the peer never reads data before the answer that makes it Selected.
+	// The transport still sends rsp itself after the commit; the core writes it once.
+	// A refused commit forgets rsp, and the transport must not send it.
+	CommitSelectedOwingFromGeneration(gen uint64, rsp M) bool
 	SelectLostFromGeneration(gen uint64) bool
 	T7ExpiredFromGeneration(gen uint64)
 	SendAsyncFromGeneration(ctx context.Context, gen uint64, msg M) error

@@ -105,6 +105,8 @@ func buildFrameBuffers(msg Message) (net.Buffers, error) {
 // An oversized data message (ErrMessageTooLarge) is rejected here, before e.writeMu is even
 // acquired: it is a caller-side construction error, never a link failure, so it never touches
 // writeMu, never reaches the transport, and never triggers the write-error teardown path below.
+//
+// A data message first writes the control messages it must not overtake (see owedControls).
 func (c *connection) writeFrame(ctx context.Context, e *epoch, msg Message) error {
 	bufs, err := buildFrameBuffers(msg)
 	if err != nil {
@@ -114,6 +116,32 @@ func (c *connection) writeFrame(ctx context.Context, e *epoch, msg Message) erro
 	e.writeMu.Lock()
 	defer e.writeMu.Unlock()
 
+	if cm, ok := msg.(*ControlMessage); ok {
+		if e.owed.remove(cm) {
+			return nil
+		}
+
+		return c.writeFrameLocked(ctx, e, msg, bufs, true)
+	}
+
+	for {
+		rsp, ready := e.owed.next(c.IsSelected)
+		if rsp == nil {
+			return c.writeFrameLocked(ctx, e, msg, bufs, ready)
+		}
+
+		if err := c.writeFrameLocked(e.ctx, e, rsp, net.Buffers{rsp.ToBytes()}, true); err != nil {
+			return err
+		}
+
+		e.owed.wrote(rsp)
+	}
+}
+
+// writeFrameLocked writes the frame bufs of msg, with e.writeMu held by the caller.
+// ready is false for data that found the link not Selected:
+// B2 drops it even if a Select commits in the meantime, because the answer to that Select is not on the wire yet.
+func (c *connection) writeFrameLocked(ctx context.Context, e *epoch, msg Message, bufs net.Buffers, ready bool) error {
 	// I1 stale-epoch guard (PRIMARY fix): bind the write to THIS epoch's socket, captured up front
 	// under writeMu. A synchronous sender pinned to THIS epoch (sendWaitReply loaded c.cur once) may
 	// have stalled across a full teardown + reconnect and only now acquired writeMu. Capturing the
@@ -157,7 +185,7 @@ func (c *connection) writeFrame(ctx context.Context, e *epoch, msg Message) erro
 	// while this write was waiting for another writer to release writeMu.
 	// It narrows the TOCTOU gap between the B1 gate and the actual transport Write, but does not close it:
 	// state transitions do not acquire writeMu and can still land after this check and before the write.
-	if isData && !c.IsSelected() {
+	if isData && (!ready || !c.IsSelected()) {
 		c.dropNotSelected()
 		return ErrNotSelectedState
 	}
@@ -928,12 +956,21 @@ func (c *connection) enqueueAsync(ctx context.Context, e *epoch, msg Message) er
 		return ErrNotSelectedState
 	}
 
+	cm, isControl := msg.(*ControlMessage)
+	if isControl {
+		e.owed.add(cm) // before the enqueue: the sender's turn for msg looks for it
+	}
+
 	select {
 	case e.sendCh <- &sendRequest{msg: msg}:
 		return nil
 	case <-e.ctx.Done():
 		return ErrConnClosed
 	case <-ctx.Done():
+		if isControl {
+			e.owed.remove(cm)
+		}
+
 		return ctx.Err()
 	}
 }

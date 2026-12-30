@@ -14,6 +14,7 @@ import (
 	"context"
 	"net"
 	"os"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -124,6 +125,10 @@ type genRecRT struct {
 	// droppedSends counts sends this mock refused because the naming generation was not the live one,
 	// mirroring what the core does with a straggler's response.
 	droppedSends int
+	// owedRsps lists what CommitSelectedOwingFromGeneration was called with.
+	owedRsps []hsms.Message
+	// commits makes CommitSelectedOwingFromGeneration succeed.
+	commits bool
 }
 
 func newGenRecRT(liveGen uint64) *genRecRT {
@@ -192,6 +197,15 @@ func (m *genRecRT) CommitSelectedFromGeneration(gen uint64) bool {
 	m.mu.Unlock()
 
 	return m.CommitSelected()
+}
+
+// CommitSelectedOwingFromGeneration records the response the commit takes along.
+func (m *genRecRT) CommitSelectedOwingFromGeneration(gen uint64, rsp hsms.Message) bool {
+	m.mu.Lock()
+	m.owedRsps = append(m.owedRsps, rsp)
+	m.mu.Unlock()
+
+	return m.CommitSelectedFromGeneration(gen) || m.commits
 }
 
 func (m *genRecRT) SelectLostFromGeneration(gen uint64) bool {
@@ -386,6 +400,37 @@ func TestSelectCommits_ReportTheirOwnGeneration(t *testing.T) {
 		require.Equal(t, []uint64{1}, rt.reportedGenerations(),
 			"the Select-lost commit must be made on behalf of the generation that read the request")
 	})
+}
+
+// TestSelect_CommitTakesItsResponse proves the responder hands the core the very status-0 Select.rsp it then sends,
+// which is how the core recognizes it in the send queue,
+// and that a refused commit is answered with another message, of status 1.
+func TestSelect_CommitTakesItsResponse(t *testing.T) {
+	t.Parallel()
+
+	for _, commits := range []bool{true, false} {
+		t.Run(strconv.FormatBool(commits), func(t *testing.T) {
+			t.Parallel()
+
+			rt := newGenRecRT(1)
+			rt.commits = commits
+			tr := newLinktestTransport(t, rt.recRT, t.Context())
+			tr.rt = rt
+			tr.handleSelectReq(&genWG{gen: 1}, hsms.NewSelectReq(hsms.ControlSessionID, rt.NextSystemBytes()))
+
+			rt.mu.Lock()
+			defer rt.mu.Unlock()
+			require.Len(t, rt.owedRsps, 1)
+			require.Len(t, rt.sent, 1)
+			require.Equal(t, byte(hsms.SelectStatusSuccess), rt.owedRsps[0].HeaderBytes()[3])
+
+			if commits {
+				require.Same(t, rt.owedRsps[0], rt.sent[0])
+			} else {
+				require.Equal(t, byte(hsms.SelectStatusAlreadyActive), rt.sent[0].HeaderBytes()[3])
+			}
+		})
+	}
 }
 
 // TestDeselect_StaleGenerationLeavesSuccessorLinktestArmed covers what handleDeselectReq does AFTER its commit,
