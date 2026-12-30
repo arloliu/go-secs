@@ -3,15 +3,13 @@ type: Mechanic
 title: How the recv path's responses and requests are bound to a generation on the wire
 description: Why a response or request produced by one generation's recv dispatch or procedure goes through a generation-bound send, how the gate resolves the epoch without holding the lock across the enqueue, what a refused send does, and why the public counters follow the enqueue rather than the wire.
 tags: [hsms, hsmsss, send, generation, concurrency]
-status: stable
-generated: {by: "claude/opus-5.5", at: 2026-09-26T10:24:15Z}
-verified:
-  - {by: "openai/gpt-5.6-terra", at: 2026-09-26T10:28:15Z}
+status: draft
+generated: {by: "claude/opus-5.6", at: 2026-12-30T15:25:00Z}
 sources:
-  - {resource: hsms/connection_send.go, digest: sha256:a7107aa76b8184e0, revision: a28bca8}
-  - {resource: hsms/connection_lifecycle.go, digest: sha256:84c70134ab8b14a4, revision: be7a75b}
-  - {resource: hsms/connection.go, digest: sha256:42714e9581c0b14e, revision: da56326}
-  - {resource: hsms/epoch.go, digest: sha256:d37e7574844dbd8b, revision: a28bca8}
+  - {resource: hsms/connection_send.go, digest: sha256:1669584609dc9c19, revision: 53924b5}
+  - {resource: hsms/connection_lifecycle.go, digest: sha256:4969581282017392, revision: 53924b5}
+  - {resource: hsms/connection.go, digest: sha256:60de5f6536406864, revision: 53924b5}
+  - {resource: hsms/epoch.go, digest: sha256:8632e47068355edd, revision: 53924b5}
   - {resource: hsms/reply_registry.go, digest: sha256:cc7f9dab62f6ad14, revision: a28bca8}
   - {resource: hsmsss/transport_control.go, digest: sha256:45d39fdb07d65eff, revision: a28bca8}
   - {resource: hsmsss/transport_procedures.go, digest: sha256:8ef63578b72806e0, revision: be7a75b}
@@ -52,7 +50,7 @@ connection and has no `g.gen` to bind through.
 The rule is enqueue-iff-live: `connection.liveEpoch` applies the same `{id, !ended}` test under the same gate,
 and a send naming a dead generation is DROPPED and counted in `connection.staleSend`, never redirected.
 Dropping is the correct answer rather than a fallback:
-the socket that asked the question is gone, so its answer has no destination.
+the link that asked the question is over, even if its socket is not closed yet, so its answer has no destination.
 
 The gate discipline differs from `commitGate`'s in one way that matters.
 A CAS runs under the RLock; an enqueue cannot,

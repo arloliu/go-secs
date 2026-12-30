@@ -8,8 +8,8 @@ generated: {by: "claude/opus-5.5", at: 2026-09-25T13:05:39Z}
 verified:
   - {by: "openai/gpt-5.6-terra", at: 2026-09-25T13:08:00Z}
 sources:
-  - {resource: hsms/connection_lifecycle.go, digest: sha256:84c70134ab8b14a4, revision: be7a75b}
-  - {resource: hsms/connection.go, digest: sha256:42714e9581c0b14e, revision: da56326}
+  - {resource: hsms/connection_lifecycle.go, digest: sha256:4969581282017392, revision: 53924b5}
+  - {resource: hsms/connection.go, digest: sha256:60de5f6536406864, revision: 53924b5}
   - {resource: hsms/endpoint.go, digest: sha256:8b0fd3f469ed0830, revision: a6723c0}
   - {resource: internal/gencap/gencap.go, digest: sha256:303c2541c1d85c1e, revision: a28bca8}
   - {resource: hsmsss/transport.go, digest: sha256:038b98574e452c16, revision: be7a75b}

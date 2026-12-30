@@ -10,7 +10,7 @@ verified:
 sources:
   - {resource: secs1/line.go, digest: sha256:363cb924dca72a53, revision: be7a75b}
   - {resource: secs1/transport.go, digest: sha256:8751c0d91c45f678, revision: da56326}
-  - {resource: hsms/connection_lifecycle.go, digest: sha256:84c70134ab8b14a4, revision: be7a75b}
+  - {resource: hsms/connection_lifecycle.go, digest: sha256:4969581282017392, revision: 53924b5}
 ---
 
 # What it does
