@@ -890,10 +890,11 @@ func TestSocketObserver_ReconnectAdvancesSocketAndGeneration(t *testing.T) {
 
 	log := &socketLog{}
 	sut, raw1, port := selectedPassive(t, log)
+	firstGen := sut.generation()
 
 	_, err := raw1.Write(buildControlFrame(byte(hsms.SeparateReqType), 0, [4]byte{0, 0, 0, 2}))
 	require.NoError(t, err)
-	waitState(t, sut, hsms.NotConnectedState)
+	waitNextGeneration(t, sut.generation, firstGen)
 
 	raw2 := rawSelectHandshake(t, port, [4]byte{0, 0, 0, 3})
 	defer func() { _ = raw2.Close() }()

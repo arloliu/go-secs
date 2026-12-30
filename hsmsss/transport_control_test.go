@@ -614,7 +614,7 @@ func supersededPassiveGeneration(t *testing.T) *supersededGeneration {
 	// Generation N ends, and the reconnect loop publishes its successor.
 	require.NoError(t, client1.Close())
 	events.await(t, hsms.NotConnectedState)
-	waitNextGeneration(t, tr, genN)
+	waitNextGeneration(t, tr.currentGeneration, genN)
 
 	// Generation N+1: a different peer connects and selects on the same port.
 	client2 := dialPassive(t, port)

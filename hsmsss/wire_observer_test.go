@@ -273,8 +273,9 @@ func TestWireObserver_ReconnectAdvancesGeneration(t *testing.T) {
 	defer closeEndpoint(t, sut)
 
 	first := rawSelectHandshake(t, port, [4]byte{0, 0, 0, 1})
+	firstGen := sut.generation()
 	rawExchange(t, first, buildControlFrame(byte(hsms.SeparateReqType), 0, [4]byte{0, 0, 0, 2}), false)
-	waitState(t, sut, hsms.NotConnectedState)
+	waitNextGeneration(t, sut.generation, firstGen)
 	_ = first.Close()
 
 	second := rawSelectHandshake(t, port, [4]byte{0, 0, 0, 3})
