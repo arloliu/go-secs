@@ -30,6 +30,22 @@ type endpoint struct {
 	states chan hsms.ConnState
 }
 
+// generation returns the current generation of the core behind the endpoint, for waitNextGeneration.
+// It returns 0, which waitNextGeneration never accepts, when it cannot reach the core.
+func (ep *endpoint) generation() uint64 {
+	c, ok := ep.conn.(*connection)
+	if !ok {
+		return 0
+	}
+
+	core, ok := c.Connection.(genRuntime)
+	if !ok {
+		return 0
+	}
+
+	return core.CurrentGeneration()
+}
+
 // newEndpoint builds a real hsms.Connection (active or passive) on 127.0.0.1:port with short-but-safe
 // integration timers and auto-linktest disabled (LinktestInterval 0), registers a best-effort
 // state-change observer, and attaches any supplied data-message handlers. It mirrors the v1

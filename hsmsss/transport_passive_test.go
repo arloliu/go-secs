@@ -243,7 +243,7 @@ func dialPassive(t *testing.T, port int) *net.TCPConn {
 	return tcpConn
 }
 
-// waitNextGeneration blocks until tr's current generation differs from prevGen —
+// waitNextGeneration blocks until current, the generation reported by a transport or an endpoint, differs from prevGen —
 // i.e. until the reconnect loop has published a fresh generation for the transport to use.
 //
 // This is the correct fence for a test that must dial again after a passive drop.
@@ -259,11 +259,11 @@ func dialPassive(t *testing.T, port int) *net.TCPConn {
 // A dial that races that window can land on the dying OLD listener's backlog
 // and be treated as an EXTRA connection of the ending generation (refused with SelectStatusAlreadyActive)
 // instead of reaching the fresh generation's real Select responder — the passive-reconnect flake this helper closes.
-func waitNextGeneration(t *testing.T, tr *transport, prevGen uint64) {
+func waitNextGeneration(t *testing.T, current func() uint64, prevGen uint64) {
 	t.Helper()
 
 	require.Eventually(t, func() bool {
-		g := tr.currentGeneration()
+		g := current()
 
 		return g != 0 && g != prevGen
 	}, 5*time.Second, time.Millisecond,
@@ -799,7 +799,7 @@ func TestPassive_RefuseExtraConn_ArmStartResetsAcrossReconnect(t *testing.T) {
 
 	// Do not dial on NotConnectedState alone — see waitNextGeneration's doc for why that races the OLD listener's close.
 	// Wait for the reconnect loop to actually publish the fresh generation.
-	waitNextGeneration(t, tr, genN)
+	waitNextGeneration(t, tr.currentGeneration, genN)
 
 	// Second generation: a fresh peer selects again.
 	client2 := dialPassive(t, port)
@@ -1191,7 +1191,7 @@ func TestPassive_ReconnectsAfterDrop(t *testing.T) {
 		5*time.Second, 5*time.Millisecond, "the drop must drive the passive back to NotConnected")
 
 	// Do not dial on NotConnectedState alone — see waitNextGeneration's doc for why that races the OLD listener's close.
-	waitNextGeneration(t, tr, genN)
+	waitNextGeneration(t, tr.currentGeneration, genN)
 
 	// Second generation: a fresh peer dials the re-listened port and selects again.
 	client2 := dialPassive(t, port)

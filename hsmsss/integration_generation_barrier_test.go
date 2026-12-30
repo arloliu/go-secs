@@ -82,7 +82,7 @@ func assertAbandonedGenerationTCPDownCannotDropSuccessor(t *testing.T, cause err
 
 	// Do not dial as soon as raw1 drops — see waitNextGeneration's doc (transport_passive_test.go) for why
 	// that races gen N's listener close and can land raw2 on gen N's refuse-extra-connection loop instead of gen N+1.
-	waitNextGeneration(t, tr, genN)
+	waitNextGeneration(t, tr.currentGeneration, genN)
 
 	raw2 := dialPassive(t, port) // tolerant of the re-listen window (dialPassive retries)
 	_, err = raw2.Write(selectReqFrame([4]byte{0, 0, 0, 2}))
