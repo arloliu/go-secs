@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The connection then refused the peer's next Select as already active,
   and T7 did not end the link, because it only applies when not Selected.
   State handlers and lifecycle subscribers may not be told of such a short Select.
+- `hsms`: `State()` is always NotConnected after `Close` returns.
+  When the link came up while `Close` was running, for example because a peer connected to a passive endpoint at that moment,
+  the link was closed but `State()` kept reporting NotSelected, or Selected for SECS-I, until the next `Open`.
+  The same could happen with a custom transport whose `Start` returned an error after it had reported TCP-up on a reconnect.
 
 ## [2.8.0] - 2026-10-24
 

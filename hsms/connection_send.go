@@ -919,7 +919,7 @@ func (c *connection) SendAsync(ctx context.Context, msg Message) error {
 //
 // The binding uses the same {id, not ended} discipline as the synchronous commits, under the same gate.
 // A refused send is DROPPED and counted, never redirected:
-// the socket the request came in on is gone, so its answer is correctly unsendable.
+// the link the request came in on is over, even if its socket is not closed yet, so its answer is correctly unsendable.
 //
 // The gate is released before the enqueue,
 // and the enqueue targets the epoch the gate RESOLVED rather than re-reading c.cur —

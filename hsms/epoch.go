@@ -49,7 +49,8 @@ type epoch struct {
 	// Zero means "no identity" — an epoch built outside a connection, as unit tests do — and disables the match.
 	id uint64
 
-	// ended latches true the moment this generation's teardown begins, and is never cleared.
+	// ended latches true no later than the moment this generation's teardown begins, and is never cleared.
+	// A Close that finds the link not up latches it earlier (see supervisor.loadState), and so does an Open whose Start failed.
 	// It separates a generation that is still published on connection.cur but already over from one that is genuinely live.
 	// The identity alone cannot make that distinction,
 	// because cur keeps pointing at a dead generation for the whole reconnect backoff that follows it.
@@ -194,15 +195,20 @@ func (e *epoch) liveConn() net.Conn {
 //
 // The gate is held for a single atomic store, so it can never be the inner lock of a cycle.
 func (e *epoch) markEnded() {
-	if e.genGate == nil {
-		e.ended.Store(true)
+	e.markEndedIf(func() bool { return true })
+}
 
-		return
+// markEndedIf is markEnded for a generation that is over only if cond holds.
+// cond runs under the gate, so no commit can land between its answer and the latch; it must not block.
+func (e *epoch) markEndedIf(cond func() bool) {
+	if e.genGate != nil {
+		e.genGate.Lock()
+		defer e.genGate.Unlock()
 	}
 
-	e.genGate.Lock()
-	e.ended.Store(true)
-	e.genGate.Unlock()
+	if cond() {
+		e.ended.Store(true)
+	}
 }
 
 // setConn publishes the socket for this generation under connMu.Lock.

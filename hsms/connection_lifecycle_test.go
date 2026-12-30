@@ -3,11 +3,13 @@ package hsms
 import (
 	"context"
 	"io"
+	"net"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -283,6 +285,103 @@ func TestClose_WhileDialingNotConnectedDoesNotHang(t *testing.T) {
 	}
 }
 
+// TestClose_RefusesLinkThatComesUpWhileClosing drives a link that comes up for the first time
+// after the FSM goroutine has read NotConnected for the Close and before it tears the generation down.
+// The generation must already be over at that point:
+// a link admitted there would leave State() at NotSelected or Selected on a closed connection,
+// because the Close found nothing to undo and nothing is processed after it.
+func TestClose_RefusesLinkThatComesUpWhileClosing(t *testing.T) {
+	cases := map[string]func(t *testing.T, c *connection){
+		"TCP-up": func(_ *testing.T, c *connection) {
+			c.TCPUp(fakeConn{})
+		},
+		"TCP-up and Select": func(t *testing.T, c *connection) {
+			c.TCPUp(fakeConn{})
+			assert.False(t, c.CommitSelected())
+		},
+		"TCP-up naming its generation": func(t *testing.T, c *connection) {
+			assert.False(t, c.TCPUpFromGeneration(c.CurrentGeneration(), fakeConn{}), "the transport must be told to close the socket itself")
+			assert.Nil(t, c.currentEpochForTest().liveConn(), "a refused socket must not be adopted")
+		},
+	}
+
+	for name, comeUp := range cases {
+		t.Run(name, func(t *testing.T) {
+			c, _ := newLifeConn(t, func(context.Context, TransportRuntime) error { return nil }) // the link is not up yet
+			require.NoError(t, c.Open(t.Context(), OpenBackground))
+
+			ran := false
+			c.sup.Load().testHookAfterStateLoad = func(ev fsmEvent) {
+				if ev == evClose {
+					ran = true
+					comeUp(t, c)
+				}
+			}
+
+			require.NoError(t, c.Close())
+			require.True(t, ran, "the link must have come up inside the Close")
+			require.Equal(t, NotConnectedState, c.State())
+		})
+	}
+}
+
+// TestClose_DropsLinkThatComesUpJustBeforeClosing is the other side of that cutoff:
+// the link is already being admitted when the Close reaches the generation, so the Close has to wait for it and then drop it.
+// Reading the state before that wait would miss the link and leave State() at NotSelected.
+// The generation must still be live when the drop is handled, as for any Close that finds a link:
+// a reply that arrives before the teardown is delivered.
+func TestClose_DropsLinkThatComesUpJustBeforeClosing(t *testing.T) {
+	c, _ := newLifeConn(t, func(context.Context, TransportRuntime) error { return nil }) // the link is not up yet
+
+	var events []LifecycleEvent // written by the notifier, which Close joins
+	cancel := c.SubscribeLifecycle(func(ev LifecycleEvent) { events = append(events, ev) })
+	defer cancel()
+
+	live := false // written by the FSM goroutine, which Close joins
+	c.testHookReactBeforeCurLoad = func() { live = c.liveEpoch(c.CurrentGeneration()) != nil }
+
+	require.NoError(t, c.Open(t.Context(), OpenBackground))
+
+	sup := c.sup.Load()
+	admitting, release := make(chan struct{}), make(chan struct{})
+	committed := make(chan bool, 1)
+
+	go func() {
+		committed <- sup.commitWith(0, func() bool {
+			close(admitting)
+			<-release
+
+			return sup.state.CompareAndSwap(uint32(NotConnectedState), uint32(NotSelectedState))
+		}, evTCPUp, CauseLocalOpen)
+	}()
+	<-admitting
+
+	closed := make(chan error, 1)
+	go func() { closed <- c.Close() }()
+
+	// A waiting writer makes TryRLock fail: the Close has reached the generation.
+	waiting := func() bool {
+		if c.genGate.TryRLock() {
+			c.genGate.RUnlock()
+
+			return false
+		}
+
+		return true
+	}
+	assert.Eventually(t, waiting, 2*time.Second, time.Millisecond)
+	close(release)
+
+	require.True(t, <-committed)
+	require.NoError(t, <-closed)
+	require.Equal(t, NotConnectedState, c.State())
+	require.Len(t, events, 1, "the drop must be reported, and nothing after it")
+	require.True(t, live)
+	require.Equal(t, NotSelectedState, events[0].Previous)
+	require.Equal(t, NotConnectedState, events[0].Current)
+	require.Equal(t, CauseLocalClose, events[0].Cause)
+}
+
 // TestClose_UnblocksStalledDataMessageChanConsumer verifies AddDataMessageChan's Close
 // interaction (Item 1 of the v2.4 final review): a consumer that never drains its channel does
 // NOT make Close burn the full close timeout. teardown cancels the generation ctx (e.cancel, the
@@ -392,6 +491,49 @@ func TestReaction_GracefulSendsFarewellSeparate(t *testing.T) {
 	require.NoError(t, c.Close())
 
 	require.Equal(t, 1, mt.separateWrites(), "graceful teardown from Selected writes one farewell Separate")
+}
+
+// TestReaction_ReplyDuringFarewellReachesItsSender: a reply that arrives while a Close writes its Separate.req
+// still completes the request that waits for it.
+// Dropping it would let the request time out, and a linktest that times out counts as a failure of the link.
+func TestReaction_ReplyDuringFarewellReachesItsSender(t *testing.T) {
+	c, mt := newLifeConn(t, withMockTransport())
+	req := NewLinktestReq([4]byte{0, 0, 0, 9})
+	rsp, err := NewLinktestRsp(req)
+	require.NoError(t, err)
+
+	waiting, answered := make(chan struct{}), make(chan error, 1)
+	c.testHookBeforeReplyWait = func() { close(waiting) } // the request is written and has released the write lock
+	mt.writeFn = func(_ context.Context, conn net.Conn, bufs net.Buffers) error {
+		require.NoError(t, mt.captureWrite(conn, bufs))
+
+		if mt.separateWrites() == 0 {
+			return nil // the request
+		}
+
+		assert.True(t, c.RouteReplyFromGeneration(c.CurrentGeneration(), rsp))
+
+		select {
+		case err := <-answered:
+			assert.NoError(t, err)
+		case <-time.After(2 * time.Second):
+			assert.Fail(t, "the request must be answered before the farewell ends")
+		}
+
+		return nil
+	}
+
+	require.NoError(t, c.Open(t.Context(), OpenBackground))
+	requireSelected(t, c)
+
+	go func() {
+		_, err := c.WriteMessageFromGeneration(context.Background(), c.CurrentGeneration(), req)
+		answered <- err
+	}()
+	<-waiting
+
+	require.NoError(t, c.Close())
+	require.Equal(t, 1, mt.separateWrites())
 }
 
 // TestReaction_CommsFailureSendsNoSeparate: a comms-failure teardown (read error → TCPDown)

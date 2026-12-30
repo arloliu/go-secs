@@ -1027,6 +1027,52 @@ func TestReconnect_ConcurrentCloseDuringHandoffOrphansNothing(t *testing.T) {
 	require.NoError(t, c.Close()) // idempotent re-Close
 }
 
+// TestClose_AfterReconnectStartFailedAfterTCPUp closes a connection whose reconnect Start came up and then failed.
+// That generation is torn down before anything has told the FSM goroutine about it,
+// so the Close has no teardown to wait for and stops the supervisor while its own event may still be queued.
+// The event must be applied all the same.
+// The FSM goroutine is held on gen 2's TCP-up report until the stop,
+// and then finds the stop and its queue ready at once; the repetition covers either choice.
+func TestClose_AfterReconnectStartFailedAfterTCPUp(t *testing.T) {
+	for range 20 {
+		conns := &connCloseTracker{}
+		c, mt := newLifeConn(t, withMockTransportSequence(&startCallRecorder{}, &concurrentStartTracker{},
+			func(ctx context.Context, rt TransportRuntime) error {
+				sup, ups := runtimeConnection(rt).sup.Load(), 0
+				sup.testHookAfterStateLoad = func(ev fsmEvent) {
+					if ev == evTCPUp {
+						ups++
+					}
+
+					if ups == 2 {
+						<-sup.stopCh
+					}
+				}
+
+				return stepConnectAndSelect(conns)(ctx, rt)
+			},
+			stepTCPUpThenFail(conns, nil),
+		))
+		require.NoError(t, c.UpdateConfigOptions(WithT5(10*time.Millisecond)))
+
+		tornDown := make(chan struct{})
+		c.testHookBeforeHandoffInject = func() {
+			close(tornDown)
+			<-c.sup.Load().stopCh
+		}
+
+		require.NoError(t, c.Open(t.Context(), OpenBackground))
+		requireSelected(t, c)
+
+		mt.simulateReadError(errStartAfterTCPUpDrop) // gen 1 drops, and gen 2's Start comes up and fails
+		<-tornDown
+
+		require.NoError(t, c.Close())
+		require.Equal(t, NotConnectedState, c.State())
+		require.Equal(t, int32(2), conns.closed.Load())
+	}
+}
+
 // TestTCPUpCommitGate_MarkerPlacement drives the real connection.tcpUpCommitGate directly
 // (the same technique TestCommitGate_FencesTheCASAgainstMarkEnded uses for commitGate),
 // parking a supplied CAS closure INSIDE the gate's RLock section to prove two things a fixed-answer test double cannot:
