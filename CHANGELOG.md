@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `hsms`: a data reply no longer completes a waiting Select, Deselect or Linktest that has the same System Bytes,
+  and neither does a `Reject.req` that names a data message.
+  The reply now reaches the data handlers, and the control request keeps waiting for its own response.
+  This affected applications that relay messages with `ForwardDataMessage`,
+  whose System Bytes come from another counter than the connection's own linktests:
+  the reply was lost, and a Reject could count as a linktest failure.
+
 ## [2.8.0] - 2026-10-24
 
 A connection can end a transaction early from either side,

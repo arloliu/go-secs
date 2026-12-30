@@ -523,7 +523,7 @@ func TestReplyMatching_ForwardingCollision_Strict(t *testing.T) {
 	require.Equal(t, uint64(1), c.metrics.ReplyMismatchCount(), "only the stolen candidate is counted")
 }
 
-// TestReplyMatching_DataPrimary_ControlResponseMustMiss exercises, through the real RouteReply/sendWaitReply wiring, the mirror of TestReplyMatching_ControlRegistration_DataSecondaryDeliveredUncompared:
+// TestReplyMatching_DataPrimary_ControlResponseMustMiss exercises, through the real RouteReply/sendWaitReply wiring, the mirror of TestReplyMatching_ControlPrimary_DataSecondaryMustMiss:
 // a DATA primary is pending (isData=true)
 // and a peer control response (Linktest.rsp) carrying the primary's own System Bytes arrives.
 // RouteReply must report a miss —
@@ -568,51 +568,92 @@ func TestReplyMatching_DataPrimary_ControlResponseMustMiss(t *testing.T) {
 	require.Equal(t, uint64(0), c.metrics.ReplyMismatchCount(), "a control result is never counted as a field mismatch")
 }
 
-// TestReplyMatching_ControlRegistration_DataSecondaryDeliveredUncompared exercises the
-// registration-side exemption leg (isData) through the REAL DeliverOwnedFrame path, not the
-// synthetic registry-level construction in reply_registry_test.go.
-// A control primary
-// (Select.req) registers with isData=false, stream=0, function=0 (see sendWaitReply /
-// connection_send.go). DeliverOwnedFrame offers every secondary — control OR data — to
-// RouteReply as a *DataMessage when it is one (isSecondaryReply narrows on the wire's W-bit/
-// function parity, not on what kind of primary is open), so a data secondary whose System Bytes
-// happen to collide with an open Select transaction reaches route() with want.isData=false and a
-// genuine *DataMessage result: leg 2 (the type assertion) passes, so ONLY leg 1 (isData) keeps
-// this uncompared.
-// Without leg 1, dm.Stream() != 0 is a mismatch for any real stream, which would
-// count under default and miss (stalling the Select initiator to T6) under strict — the same
-// field-bug shape the audit found, reached through a data secondary rather than a genuine
-// control response.
-func TestReplyMatching_ControlRegistration_DataSecondaryDeliveredUncompared(t *testing.T) {
-	c, _ := newTestSendConn(t, SelectedState)
-	e := c.cur.Load()
-	c.cfg.Load().timers.T6 = 3 * time.Second // must NOT be reached
-	sb := [4]byte{0, 0, 0, 15}
+// TestReplyMatching_ControlPrimary_DataSecondaryMustMiss exercises,
+// through the real DeliverOwnedFrame path, the mirror of TestReplyMatching_DataPrimary_ControlResponseMustMiss:
+// a Linktest.req is waiting and a data secondary with the same System Bytes arrives.
+// That happens when an application forwards messages it did not number itself (ForwardDataMessage),
+// because their System Bytes come from another counter than this connection's linktests.
+// The secondary belongs to the data handlers, and only the Linktest.rsp completes the linktest.
+func TestReplyMatching_ControlPrimary_DataSecondaryMustMiss(t *testing.T) {
+	for _, strict := range []bool{false, true} {
+		t.Run(fmt.Sprintf("strict=%t", strict), func(t *testing.T) {
+			c, _ := newTestSendConn(t, SelectedState, WithStrictReplyMatching(strict))
+			sb := [4]byte{0, 0, 0, 15}
 
-	type result struct {
-		msg Message
-		err error
+			got := make(chan *DataMessage, 1)
+			c.AddDataMessageHandler(func(m *DataMessage, _ SECS2Endpoint) { got <- m })
+
+			req := NewLinktestReq(sb)
+			rsp, err := NewLinktestRsp(req)
+			require.NoError(t, err)
+
+			c.testHookBeforeReplyWait = func() {
+				require.NoError(t, c.DeliverOwnedFrame(ownedFrame(t, mustReplyDM(t, 1, 2, sb))))
+				require.True(t, c.RouteReply(rsp))
+			}
+
+			reply, err := c.sendWaitReply(t.Context(), req)
+			require.NoError(t, err)
+			require.Same(t, rsp, reply)
+
+			select {
+			case m := <-got:
+				require.Equal(t, sb, m.SystemBytes())
+			case <-time.After(5 * time.Second):
+				t.Fatal("the data secondary must reach the data handler")
+			}
+			require.Zero(t, c.metrics.ReplyMismatchCount())
+		})
 	}
-	resCh := make(chan result, 1)
-	go func() {
-		m, err := c.sendWaitReply(t.Context(), NewSelectReq(0xFFFF, sb))
-		resCh <- result{m, err}
-	}()
+}
 
-	// Control sends never touch the data inflight gauge (TestSend_ControlUsesT6), so the sync
-	// point is the registry entry itself.
-	require.Eventually(t, func() bool {
-		return e.replies.len() == 1
-	}, 2*time.Second, time.Millisecond)
+// TestReplyMatching_ControlPrimary_Reject proves which Reject.req ends a waiting control request.
+// Header byte 2 holds the SType of the rejected message (E37 §8.3.21), 0 for a data message,
+// except with the reason "PType not supported", where it holds the PType and does not tell the kind.
+func TestReplyMatching_ControlPrimary_Reject(t *testing.T) {
+	tests := []struct {
+		name   string
+		header byte
+		reason byte
+		ends   bool
+	}{
+		{name: "names a data message", header: byte(DataMsgType), reason: RejectNotSelected, ends: false},
+		{name: "names a linktest", header: byte(LinktestReqType), reason: RejectSTypeNotSupported, ends: true},
+		{name: "names a PType", header: 0, reason: RejectPTypeNotSupported, ends: true},
+	}
 
-	// A genuine DATA secondary (S1F2, W-clear) colliding with the open Select's System Bytes.
-	require.NoError(t, c.DeliverOwnedFrame(ownedFrame(t, mustReplyDM(t, 1, 2, sb))))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, _ := newTestSendConn(t, SelectedState)
+			sb := [4]byte{0, 0, 0, 16}
 
-	got := <-resCh
-	require.NoError(t, got.err, "a control-registered entry must deliver uncompared, never stall")
-	require.NotNil(t, got.msg)
-	require.Equal(t, uint64(0), c.metrics.ReplyMismatchCount(),
-		"a control registration (isData=false) is never a compared candidate")
+			reject, err := NewRejectReqRaw(ControlSessionID, tt.header, tt.header, sb, tt.reason)
+			require.NoError(t, err)
+
+			req := NewLinktestReq(sb)
+			rsp, err := NewLinktestRsp(req)
+			require.NoError(t, err)
+
+			c.testHookBeforeReplyWait = func() {
+				require.Equal(t, tt.ends, c.RouteReply(reject))
+				if !tt.ends {
+					require.True(t, c.RouteReply(rsp))
+				}
+			}
+
+			reply, err := c.sendWaitReply(t.Context(), req)
+			if !tt.ends {
+				require.NoError(t, err)
+				require.Same(t, rsp, reply)
+
+				return
+			}
+
+			var rejectErr *RejectError
+			require.ErrorAs(t, err, &rejectErr)
+			require.Equal(t, tt.reason, rejectErr.Reason)
+		})
+	}
 }
 
 // TestReplyMatching_MismatchAfterClaimStillCounted proves a mismatched candidate that arrives after the wait already has its result

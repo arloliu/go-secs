@@ -36,8 +36,8 @@ import (
 
 // rejectReqFrame builds a raw Reject.req frame (SType 7, E37 §7.10) carrying the given System Bytes and reason code.
 // Used by TestAdmissionStraggler as the "control response" collision flavor:
-// reply_registry.route's control-transaction exemption offers a Reject.req uncompared to ANY open registration —
-// including a DATA transaction's — because it routes as a field-less *RejectError (msg == nil),
+// reply_registry.route's control-transaction exemption delivers a Reject.req uncompared to an open DATA transaction,
+// because it routes as a field-less *RejectError (msg == nil),
 // so it is the one control-typed frame that CAN satisfy a data primary's wait
 // (unlike Select/Deselect/Linktest.rsp, which always miss against a data registration).
 func rejectReqFrame(sb [4]byte, reason byte) []byte {
