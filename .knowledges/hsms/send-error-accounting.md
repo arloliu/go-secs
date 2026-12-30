@@ -8,11 +8,11 @@ generated: {by: "claude/opus-5.5", at: 2026-10-24T01:00:00Z}
 verified:
   - {by: "openai/gpt-6-astra", at: 2026-10-23T19:40:56Z}
 sources:
-  - {resource: hsms/connection_send.go, digest: sha256:0c55541698a8bd5d, revision: 88ad632}
+  - {resource: hsms/connection_send.go, digest: sha256:a7107aa76b8184e0, revision: a28bca8}
   - {resource: hsms/connection_metrics.go, digest: sha256:87b11ae3785c0870, revision: 2a92a5e}
   - {resource: hsms/connection_send_metrics_test.go, digest: sha256:d271185678b37703, revision: 88ad632}
-  - {resource: hsms/connection_runtime.go, digest: sha256:7e522b23c55a811d, revision: 88ad632}
-  - {resource: hsms/epoch.go, digest: sha256:d6cc2283dd4d5e58, revision: 2a92a5e}
+  - {resource: hsms/connection_runtime.go, digest: sha256:7a7016e50475a610, revision: a28bca8}
+  - {resource: hsms/epoch.go, digest: sha256:d37e7574844dbd8b, revision: a28bca8}
   - {resource: hsms/session.go, digest: sha256:2496fbf0a3e18e86, revision: d059562}
   - {resource: hsmsss/transport.go, digest: sha256:038b98574e452c16, revision: 2a92a5e}
   - {resource: hsmsss/transport_procedures.go, digest: sha256:8ef63578b72806e0, revision: 2a92a5e}
@@ -171,7 +171,7 @@ both assert error+1 / send+0 for a failing transport write through `sendWaitRepl
 # Where to look
 
 - the classification policy: `hsms/connection_send.go` → `isCountedSendErr`
-- the write-failure teardown reclassification, ahead of `isCountedSendErr`: `hsms/connection_send.go` → `(*connection).writeFrame`
+- the write-failure teardown reclassification, ahead of `isCountedSendErr`: `hsms/connection_send.go` → `(*connection).writeFrameLocked`
 - the three increment sites and the four terminal branches with their priority re-check: `hsms/connection_send.go` → `(*connection).sendWaitReplyOn`, `(*connection).sendNoReplyOn`, `tryReply`, `replyOutcome`
 - the callers that resolve the epoch: `hsms/connection_send.go` → `(*connection).sendWaitReply`, `(*connection).WriteMessage`, `(*connection).WriteMessageFromGeneration`, `(*connection).sendNoReply`, `(*connection).WriteMessageNoReply`
 - the relay entry point: `hsms/session.go` → `(*session).ForwardDataMessage`

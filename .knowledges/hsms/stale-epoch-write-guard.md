@@ -3,14 +3,11 @@ type: Mechanic
 title: The I1 stale-epoch write guard
 description: How a sender stalled across a reconnect is prevented from writing onto the successor generation's socket.
 tags: [hsms, send, generations, lifecycle, race]
-status: stable
-generated: {by: "claude/opus-5", at: 2026-08-05T13:20:00Z}
-verified:
-  - {by: "claude/opus-5", at: 2026-08-05T13:22:00Z}
-  - {by: "codex/cli", at: 2026-08-05T13:50:00Z}
+status: draft
+generated: {by: "claude/opus-5.6", at: 2026-12-30T12:00:00Z}
 sources:
-  - {resource: hsms/connection_send.go, digest: sha256:0c55541698a8bd5d, revision: 88ad632}
-  - {resource: hsms/epoch.go, digest: sha256:d6cc2283dd4d5e58, revision: be7a75b}
+  - {resource: hsms/connection_send.go, digest: sha256:a7107aa76b8184e0, revision: a28bca8}
+  - {resource: hsms/epoch.go, digest: sha256:d37e7574844dbd8b, revision: a28bca8}
 ---
 
 # What it does
@@ -23,7 +20,7 @@ This is the other half, and no doc mentions it. A **synchronous** sender does no
 
 `sendWaitReply` loads `c.cur` exactly once, pinning that call to epoch N. It may then block — on the write mutex, on scheduling — long enough for a full teardown and reconnect to complete, so that by the time it acquires `writeMu`, epoch N+1 owns the connection.
 
-`writeFrame` therefore captures the socket from **the epoch it was handed**, not from any live/dynamic transport field: `conn := e.liveConn()`, taken up front under `writeMu`, reading `e.conn` under the epoch's own `connMu`. The write below targets exactly epoch N's socket — which teardown already closed, so the write errors — and can never resolve epoch N+1's live socket.
+`writeFrameLocked` therefore captures the socket from **the epoch it was handed**, not from any live/dynamic transport field: `conn := e.liveConn()`, taken up front under the `writeMu` its caller `writeFrame` holds, reading `e.conn` under the epoch's own `connMu`. The write below targets exactly epoch N's socket — which teardown already closed, so the write errors — and can never resolve epoch N+1's live socket.
 
 A nil capture means teardown niled the socket first: the guard fails closed with `ErrConnClosed`, so a stale sender never reaches the wire and its reply wait unwinds exactly as if the context guard had fired. The `e.ctx.Done()` check that follows is a cheap early-out on the common teardown case, **not** the race fix.
 
@@ -42,7 +39,7 @@ A nil capture means teardown niled the socket first: the guard fails closed with
 
 # Where to look
 
-- the capture, the seam, and the fail-closed path: `hsms/connection_send.go` → `(*connection).writeFrame`
+- the capture, the seam, and the fail-closed path: `hsms/connection_send.go` → `(*connection).writeFrameLocked`
 - the sender's single pin to its epoch: `hsms/connection_send.go` → `(*connection).sendWaitReply`
 - the guarded socket read: `hsms/epoch.go` → `(*epoch).liveConn`
 - per-generation state this rides on: `hsms/epoch.go` → `newEpoch`

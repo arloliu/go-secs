@@ -3,20 +3,18 @@ type: Mechanic
 title: How a reply wait ends with at most one result
 description: The one-shot claim every result must win before it reaches a waiting sender, what each losing candidate reports, and how the sender's select arms turn the winner into a return value.
 tags: [hsms, reply-correlation, concurrency, s9, sxf0]
-status: stable
-generated: {by: "claude/opus-5.5", at: 2026-10-24T01:00:00Z}
-verified:
-  - {by: "openai/gpt-6-astra", at: 2026-10-23T19:40:56Z}
+status: draft
+generated: {by: "claude/opus-5.6", at: 2026-12-30T12:00:00Z}
 sources:
-  - {resource: hsms/reply_registry.go, digest: sha256:bb2120b6e1edee23, revision: d059562}
-  - {resource: hsms/connection_send.go, digest: sha256:0c55541698a8bd5d, revision: 88ad632}
-  - {resource: hsms/connection_runtime.go, digest: sha256:7e522b23c55a811d, revision: 88ad632}
+  - {resource: hsms/reply_registry.go, digest: sha256:cc7f9dab62f6ad14, revision: a28bca8}
+  - {resource: hsms/connection_send.go, digest: sha256:a7107aa76b8184e0, revision: a28bca8}
+  - {resource: hsms/connection_runtime.go, digest: sha256:7a7016e50475a610, revision: a28bca8}
   - {resource: hsms/session.go, digest: sha256:2496fbf0a3e18e86, revision: d059562}
   - {resource: hsms/connection_config.go, digest: sha256:fe4de03d86aa7fba, revision: 88ad632}
-  - {resource: hsms/reply_registry_test.go, digest: sha256:46ed00a4436d8e37, revision: 2a92a5e}
-  - {resource: hsms/reply_matching_test.go, digest: sha256:4fd21a7d86752c61, revision: 2a92a5e}
+  - {resource: hsms/reply_registry_test.go, digest: sha256:cc38ce434f8a5eca, revision: a28bca8}
+  - {resource: hsms/reply_matching_test.go, digest: sha256:6022e0a72f58e295, revision: a28bca8}
   - {resource: hsms/s9_correlation_test.go, digest: sha256:d63a3c5ea9b47ced, revision: d059562}
-  - {resource: hsms/abort_reply_error_test.go, digest: sha256:03ed70180a5e3879, revision: 2a92a5e}
+  - {resource: hsms/abort_reply_error_test.go, digest: sha256:a859250ba73f50fd, revision: a28bca8}
 ---
 
 # What it does
@@ -50,8 +48,10 @@ the sender may already have left through the caller-context arm, a write failure
 A key miss returns `(false, false)`.
 On a data registration, a `*ControlMessage` result is a miss,
 and a `*DataMessage` result is compared, setting `mismatched` on a stream or function difference.
+On a control registration, a `*DataMessage` result or a Reject.req that names a data message is a miss
+(see [the two-legged control exemption](/hsms/reply-matching-control-exemption.md)).
 A strict-mode mismatch returns `(false, true)` without claiming.
-Both returns leave the claim state unchanged; an open wait stays open for a conforming reply.
+All of these returns leave the claim state unchanged; an open wait stays open for a conforming reply.
 Only a candidate that survives these checks attempts the claim.
 
 **What a loser reports.**
@@ -90,7 +90,7 @@ it reports delivered, and the result is collected with the channel.
 
 - At most one result is ever sent on a waiter's channel, so the one-slot buffer never holds a second one.
 - The waiter is stored and loaded by pointer; a value copy would carry its own `state` and let two results complete one wait.
-- A strict-mode mismatch and a data registration's `*ControlMessage` miss return before the claim and leave the claim state unchanged.
+- A strict-mode mismatch and a miss between a data and a control message return before the claim and leave the claim state unchanged.
 - `failS9` matches only a data waiter (`w.isData`), so an S9 never ends a Select, Deselect, or Linktest wait.
 - A reply that loses to an S9 is reported as a miss, never as delivered, so it is not silently dropped.
 - `abortErr` is computed once per wait, before the select, and only for a data transaction.
