@@ -29,6 +29,7 @@
 //
 // [NewConfig] takes the peer host and port plus functional [Option] values.
 // [WithActive] and [WithPassive] select the connection role (active dials, passive listens).
+// [WithProxy] lets an active connection reach its peer through an HSMS proxy.
 // Protocol timers and other engine knobs are set through [WithConnectionOption], which wraps an [github.com/arloliu/go-secs/v2/hsms.ConnOption] (for example hsms.WithT3, hsms.WithT6, hsms.WithT8, hsms.WithLinktestInterval).
 // [New] returns the consumer-facing [Connection], which embeds hsms.Connection (every shared HSMS-II send/reply/handler operation is available unchanged)
 // and adds ControlMetrics, the HSMS-SS control-plane counters: linktest sent/received/errored, Select established, Separate received, Reject sent/received, inbound linktest answered,
