@@ -133,6 +133,9 @@ type epoch struct {
 	replies replyRegistry     // per-generation sender-owned reply channels (dissolves F5/F6)
 	writeMu sync.Mutex        // serializes the writev over conn (§6.2)
 
+	// owed orders the control messages in sendCh against data (see owedControls).
+	owed owedControls
+
 	// wireScratch is the reusable buffer an outbound frame is copied into for the wire observer, guarded by writeMu.
 	// It stays nil unless an observer is installed on a transport that reports its wire (see connection.outboundWireObserver).
 	wireScratch []byte

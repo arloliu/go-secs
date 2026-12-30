@@ -75,6 +75,22 @@ func (c *connection) CommitSelectedFromGeneration(gen uint64) bool {
 	return c.commitSelectAccepted(gen)
 }
 
+// CommitSelectedOwingFromGeneration is CommitSelectedFromGeneration for the responder, which answers the Select with rsp;
+// see gencap.GenerationRuntime and epoch.owed.
+//
+// The commit has to come before the answer, so that data the peer sends right after reading it finds this side Selected.
+// That leaves a moment in which this side may send data and the peer, not yet Selected, would answer it with a Reject.
+func (c *connection) CommitSelectedOwingFromGeneration(gen uint64, rsp Message) bool {
+	s, e := c.sup.Load(), c.liveEpoch(gen)
+	cm, ok := rsp.(*ControlMessage)
+
+	if s == nil || e == nil || !ok {
+		return c.commitSelectAccepted(gen)
+	}
+
+	return s.CommitSelectedOwing(gen, CauseSelectAccepted, func(cas func() bool) bool { return e.owed.commit(cm, cas) })
+}
+
 // commitSelectAccepted is the shared body of the Select-accepted commit.
 //
 // It is gated even at gen 0 (secs1, and any transport that uses only TransportRuntime):

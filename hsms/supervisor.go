@@ -369,6 +369,15 @@ func (s *supervisor) CommitSelectedFromGeneration(gen uint64, cause TransitionCa
 	return s.commitFrom(gen, NotSelectedState, SelectedState, evSelectAccepted, cause)
 }
 
+// CommitSelectedOwing is CommitSelectedFromGeneration with its CAS run inside owe,
+// which records what the commit obliges the connection to send, in one step with the CAS.
+// owe runs under the generation gate, so it must not block.
+func (s *supervisor) CommitSelectedOwing(gen uint64, cause TransitionCause, owe func(cas func() bool) bool) (committed bool) {
+	return s.commitWith(gen, func() bool {
+		return owe(func() bool { return s.state.CompareAndSwap(uint32(NotSelectedState), uint32(SelectedState)) })
+	}, evSelectAccepted, cause)
+}
+
 // CommitSelectLost performs the synchronous Selected -> NotSelected commit (symmetric with CommitSelected / §7.D):
 // a guarded CAS Selected -> NotSelected directly on state, making State()==NotSelected IMMEDIATELY.
 //
@@ -432,8 +441,11 @@ func (s *supervisor) CommitSelectLostFromGeneration(gen uint64, cause Transition
 // not against whatever generation is current by the time step processes the follow-up.
 // The nil-gate bypass has no gate to resolve an id from, so it carries the caller's gen onward unchanged.
 func (s *supervisor) commitFrom(gen uint64, from, to ConnState, ev fsmEvent, cause TransitionCause) (committed bool) {
-	cas := func() bool { return s.state.CompareAndSwap(uint32(from), uint32(to)) }
+	return s.commitWith(gen, func() bool { return s.state.CompareAndSwap(uint32(from), uint32(to)) }, ev, cause)
+}
 
+// commitWith is the body of commitFrom, for a commit whose CAS the caller supplies.
+func (s *supervisor) commitWith(gen uint64, cas func() bool, ev fsmEvent, cause TransitionCause) (committed bool) {
 	gate := s.commitGate
 
 	if ev == evSelectAccepted { //nolint:staticcheck // if/else, not a switch: an exhaustive switch over every event would need a default with nothing sensible to do here.

@@ -179,6 +179,17 @@ func (t *transport) commitSelected(gen uint64) bool {
 	return t.rt.CommitSelected()
 }
 
+// commitSelectedOwing is commitSelected for the responder, which answers a successful commit with rsp.
+// It hands rsp to the core in the same step, so the core never writes data ahead of it.
+// A runtime without the genRuntime capability offers no such ordering.
+func (t *transport) commitSelectedOwing(gen uint64, rsp hsms.Message) bool {
+	if gr, ok := t.rt.(genRuntime); ok {
+		return gr.CommitSelectedOwingFromGeneration(gen, rsp)
+	}
+
+	return t.rt.CommitSelected()
+}
+
 // selectLost reports the loss of Selected for gen, the generation whose recv goroutine answered the Deselect.req,
 // and reports whether the core applied the transition.
 // It names the generation for the same reason commitSelected does, and from the same goroutine.
@@ -295,24 +306,25 @@ func (t *transport) handleSelectReq(g *genWG, req hsms.Message) {
 	// and starts the auto-linktest (D5a-5, on this generation's bundle g — NEW-1).
 	// It also latches g.selectedOnce; see the field comment for why.
 	// A refused commit does none of that and answers status 1 below.
-	status := byte(hsms.SelectStatusSuccess)
-	if t.commitSelected(g.gen) {
-		t.metrics.incSelectEstablished()
-		t.cancelT7(g)
-		t.startLinktest(g)
-		g.selectedOnce.Store(true)
-	} else {
-		status = hsms.SelectStatusAlreadyActive
-	}
-
+	//
+	// The commit takes the status-0 rsp along, so data that another goroutine sends right after it still follows the rsp.
 	cm, ok := req.(*hsms.ControlMessage)
 	if !ok {
 		return // unreachable: decodeControlFrame produces *ControlMessage for control STypes
 	}
 
-	rsp, err := hsms.NewSelectRsp(cm, status)
+	rsp, err := hsms.NewSelectRsp(cm, hsms.SelectStatusSuccess)
 	if err != nil {
 		return // unreachable: dispatchFrame guarantees req is a Select.req
+	}
+
+	if t.commitSelectedOwing(g.gen, rsp) {
+		t.metrics.incSelectEstablished()
+		t.cancelT7(g)
+		t.startLinktest(g)
+		g.selectedOnce.Store(true)
+	} else if rsp, err = hsms.NewSelectRsp(cm, hsms.SelectStatusAlreadyActive); err != nil {
+		return // unreachable, as above
 	}
 
 	// Serialize the rsp through the core's async send path (same rationale as sendReject): the
