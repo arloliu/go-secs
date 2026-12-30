@@ -6,7 +6,7 @@ tags: [hsms, hsmsss, lifecycle, supervisor, generation, concurrency]
 status: draft
 generated: {by: "claude/opus-5.6", at: 2026-12-30T12:00:00Z}
 sources:
-  - {resource: hsms/supervisor.go, digest: sha256:6503d966a4eeeca3, revision: a28bca8}
+  - {resource: hsms/supervisor.go, digest: sha256:284a00a7c36601ef, revision: a6723c0}
   - {resource: hsms/connection_lifecycle.go, digest: sha256:84c70134ab8b14a4, revision: be7a75b}
   - {resource: hsms/connection_runtime.go, digest: sha256:7a7016e50475a610, revision: a28bca8}
   - {resource: hsms/connection.go, digest: sha256:42714e9581c0b14e, revision: da56326}
@@ -106,7 +106,8 @@ and `supervisor.commitFrom` queues the follow-up event with that id rather than 
 An unnamed commit therefore reaches the queue bound to the generation it was validated against,
 and `step`'s generation match discards it if a successor has replaced that generation by the time it is processed.
 Without that, a commit delayed between its gate and its enqueue would be matched against whatever generation is current when `step` reaches it:
-a delayed Select-accepted report could store `Selected` on a successor that never ran its own handshake.
+a delayed Select-accepted report could announce a successor's entry into `Selected` under generation 0, ahead of the successor's own report.
+It could not change the successor's state, which only the commits store (see [late Select reports](/hsms/transition-cause-injection-sites.md)).
 The gates are skipped outright only when nil, which happens only in a supervisor built without a connection (unit tests);
 that path is a bare CAS and queues the caller's `gen`.
 
