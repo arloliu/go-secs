@@ -324,6 +324,8 @@ type Connection interface {
 	// when a second event would land the connection back in a state it already reported, nothing further is reported for it.
 	// A Close issued on a link that has already dropped and been reported therefore reports nothing —
 	// the drop's earlier event already carried the cause, not CauseLocalClose.
+	// A Select or a Deselect takes effect before it is reported,
+	// so one that the other has already undone by then may not be reported at all.
 	// A real drop into NotConnectedState always fires its reaction and enqueues its notification exactly once,
 	// even when the connection passed through an intermediate state — NotSelected or Selected —
 	// that was itself never reported.

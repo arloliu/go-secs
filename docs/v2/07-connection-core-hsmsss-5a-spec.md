@@ -433,8 +433,9 @@ func (s *supervisor) inject(ev fsmEvent)     // select { events <- ev | <-runDon
   **non-blocking** on this goroutine: it **schedules** the bounded teardown (a non-blocking `epoch.teardown`
   initiation, §5.1 — which runs the join on a *separate* goroutine and closes `done`), and **never** inline-`Wait`s
   or `<-done`s (§7.A/C; the supervisor stays responsive — only `Close()` waits on `done`).
-- **`evSelectAccepted` is valid from BOTH `NotSelected` AND `Selected`** in the transition table, both yielding
-  `Selected` (binding — H2). The `Selected → Selected` case tolerates the §7.D pre-commit: `CommitSelected`
+- **`evSelectAccepted` is valid ONLY from `Selected`** in the transition table, yielding `Selected` (binding — H2).
+  From `NotSelected` it is illegal: a Deselect commit overtook it, and storing `Selected` again would undo that Deselect.
+  The `Selected → Selected` case tolerates the §7.D pre-commit: `CommitSelected`
   CAS-stores `Selected` *before* enqueuing `evSelectAccepted`, so when `run` dequeues it the atomic is already
   `Selected`; `transition(Selected, evSelectAccepted) = (Selected, true)` then makes the store a no-op while the
   `lastReacted`-keyed dedup still fires the entering-Selected reaction/notify exactly once as `(NotSelected →
@@ -735,8 +736,9 @@ release-gate benchmark (restamp + `net.Buffers` is O(14), not O(body); body not 
   `evSelectAccepted` enqueue, races the recv loop and loses — teeth-verified 10/10 spurious Rejects). Both
   responder (on inbound Select.req, before writing Select.rsp) and initiator (on inbound status-0 Select.rsp,
   before the next frame) commit via the same synchronous `CommitSelected` CAS on the recv goroutine. The
-  earlier "initiator does not need the commit" wording was wrong. **Exactly-once reaction is guaranteed by the §5.3 mechanics, not by chance:** the
-  transition table makes `evSelectAccepted` valid from BOTH `NotSelected` and `Selected` (the latter tolerating
+  earlier "initiator does not need the commit" wording was wrong. **Exactly-once reaction is guaranteed by the §5.3 mechanics, not by chance**
+  (none when a Deselect or a drop has already replaced `Selected` as the event is processed): the
+  transition table makes `evSelectAccepted` valid from `Selected` (tolerating
   the pre-commit), and the supervisor dedups on its own `lastReacted` with the reported `prev = lastReacted`
   (NOT prev==next of the atomic). Without the `Selected + evSelectAccepted` table entry the supervisor reads the
   pre-committed `state==Selected`, finds no legal transition, and **silently drops the entering-Selected

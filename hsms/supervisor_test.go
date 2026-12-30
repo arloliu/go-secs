@@ -40,9 +40,8 @@ func TestTransition_E37Table(t *testing.T) {
 		next ConnState
 		ok   bool
 	}{
-		{NotSelectedState, evTCPUp, NotSelectedState, true}, // tolerate CommitConnected's pre-commit
-		{SelectedState, evTCPUp, SelectedState, true},       // tolerate a pre-committed Select racing ahead of its own evTCPUp (coalesced report — see step)
-		{NotSelectedState, evSelectAccepted, SelectedState, true},
+		{NotSelectedState, evTCPUp, NotSelectedState, true},    // tolerate CommitConnected's pre-commit
+		{SelectedState, evTCPUp, SelectedState, true},          // tolerate a pre-committed Select racing ahead of its own evTCPUp (coalesced report — see step)
 		{SelectedState, evSelectAccepted, SelectedState, true}, // H2: tolerate CommitSelected's pre-commit
 		{SelectedState, evSelectLost, NotSelectedState, true},
 		{SelectedState, evDisconnect, NotConnectedState, true},
@@ -61,6 +60,8 @@ func TestTransition_E37Table(t *testing.T) {
 		{NotConnectedState, evT7Timeout, NotConnectedState, false},
 		// illegal:
 		{NotConnectedState, evSelectAccepted, NotConnectedState, false},
+		// NotSelected + evSelectAccepted: a Deselect commit overtook the Select's own report.
+		{NotSelectedState, evSelectAccepted, NotSelectedState, false},
 		// NotConnected + evTCPUp is a safe no-op: production only enqueues evTCPUp after its own
 		// NotConnected->NotSelected CAS succeeds, so finding NotConnected at processing time means
 		// a disconnect overtook it — treating it as legal would resurrect a dead generation.
@@ -94,8 +95,8 @@ func TestSupervisor_LatestStateSurvivesDropOldestWhenNotifyFull(t *testing.T) {
 	go s.run()
 	defer s.stop()
 
-	s.CommitConnected(CauseUnknown) // NotConnected -> NotSelected; enqueues evTCPUp
-	s.inject(evSelectAccepted, CauseUnknown)
+	s.CommitConnected(CauseUnknown)      // NotConnected -> NotSelected; enqueues evTCPUp
+	s.CommitSelected(CauseUnknown)       // NotSelected -> Selected; enqueues evSelectAccepted
 	s.inject(evDisconnect, CauseUnknown) // terminal NotConnected — drop-oldest must keep THIS (the latest)
 
 	terminal.wait(t, "the supervisor never reacted to the terminal NotConnected transition")
@@ -155,7 +156,7 @@ func TestSupervisor_NeverBlocksEventsDrainEvenAcrossSecondTerminal(t *testing.T)
 	go func() {
 		for range 4 { // four reconnect generations, each emitting its own terminal
 			s.CommitConnected(CauseUnknown)
-			s.inject(evSelectAccepted, CauseUnknown)
+			s.CommitSelected(CauseUnknown)
 			s.inject(evDisconnect, CauseUnknown)
 
 			select {
@@ -363,6 +364,94 @@ func TestSupervisor_StaleSelectLostAbandonedAfterReCommit(t *testing.T) {
 		"a superseded evSelectLost must be abandoned, not flap the re-committed Selected")
 }
 
+// TestSupervisor_LateSelectReportKeepsNotSelected covers a peer that selects and deselects before run() processes the Select's own event.
+// The event must not store Selected again: the Deselect was answered, so the peer is no longer Selected,
+// and the evSelectLost behind it would be abandoned as superseded.
+// The link would then stay Selected, where T7 does nothing and the peer's next Select is refused.
+func TestSupervisor_LateSelectReportKeepsNotSelected(t *testing.T) {
+	// drain applies every queued event, as run() does, and returns the reports they produced.
+	drain := func(t *testing.T, s *supervisor) (reports [][2]ConnState) {
+		t.Helper()
+
+		for len(s.events) > 0 {
+			s.step(<-s.events)
+		}
+		for sc, ok := drainNotify(t, s); ok; sc, ok = drainNotify(t, s) {
+			reports = append(reports, [2]ConnState{sc.prev, sc.next})
+		}
+
+		return reports
+	}
+
+	newConnected := func(t *testing.T) *supervisor {
+		t.Helper()
+
+		s := newTestSupervisor(t)
+		require.True(t, s.CommitConnected(CauseLocalOpen))
+		require.Len(t, drain(t, s), 1)
+
+		return s
+	}
+
+	t.Run("Select undone before its report", func(t *testing.T) {
+		s := newConnected(t)
+
+		require.True(t, s.CommitSelected(CauseSelectAccepted))
+		require.True(t, s.CommitSelectLost(CausePeerDeselect))
+		require.Empty(t, drain(t, s), "the peer is not Selected, so no entry into Selected may be reported")
+		require.Equal(t, NotSelectedState, s.State())
+
+		require.True(t, s.CommitSelected(CauseSelectAccepted), "a new Select must be accepted")
+		require.Equal(t, [][2]ConnState{{NotSelectedState, SelectedState}}, drain(t, s))
+	})
+
+	t.Run("T7 still ends the link", func(t *testing.T) {
+		s := newConnected(t)
+
+		require.True(t, s.CommitSelected(CauseSelectAccepted))
+		require.True(t, s.CommitSelectLost(CausePeerDeselect))
+		s.inject(evT7Timeout, CauseT7Timeout)
+		require.Equal(t, [][2]ConnState{{NotSelectedState, NotConnectedState}}, drain(t, s))
+		require.Equal(t, NotConnectedState, s.State())
+	})
+
+	t.Run("reported Select, then Deselect, Select, Deselect", func(t *testing.T) {
+		s := newConnected(t)
+
+		require.True(t, s.CommitSelected(CauseSelectAccepted))
+		require.Equal(t, [][2]ConnState{{NotSelectedState, SelectedState}}, drain(t, s))
+
+		require.True(t, s.CommitSelectLost(CausePeerDeselect))
+		require.True(t, s.CommitSelected(CauseSelectAccepted))
+		require.True(t, s.CommitSelectLost(CausePeerDeselect))
+		require.Equal(t, [][2]ConnState{{SelectedState, NotSelectedState}}, drain(t, s))
+		require.Equal(t, NotSelectedState, s.State())
+	})
+
+	t.Run("Deselect while the Select is being reported", func(t *testing.T) {
+		s := newConnected(t)
+		s.testHookAfterStateLoad = func(fsmEvent) {
+			s.testHookAfterStateLoad = nil // one-shot
+			require.True(t, s.CommitSelectLost(CausePeerDeselect))
+		}
+
+		require.True(t, s.CommitSelected(CauseSelectAccepted))
+		require.Equal(t, [][2]ConnState{{NotSelectedState, SelectedState}, {SelectedState, NotSelectedState}}, drain(t, s),
+			"a report already under way still goes out, and the Deselect's follows it")
+		require.Equal(t, NotSelectedState, s.State())
+	})
+
+	t.Run("Select, Deselect, Select", func(t *testing.T) {
+		s := newConnected(t)
+
+		require.True(t, s.CommitSelected(CauseSelectAccepted))
+		require.True(t, s.CommitSelectLost(CausePeerDeselect))
+		require.True(t, s.CommitSelected(CauseSelectAccepted))
+		require.Equal(t, [][2]ConnState{{NotSelectedState, SelectedState}}, drain(t, s))
+		require.Equal(t, SelectedState, s.State())
+	})
+}
+
 // CommitSelected pre-stores Selected, THEN enqueues evSelectAccepted. The supervisor must
 // STILL fire the entering-Selected reaction/notify EXACTLY ONCE as (NotSelected -> Selected) —
 // never drop it (the bug), never report prev==next.
@@ -443,8 +532,8 @@ func TestSupervisor_TerminalReachesUserHandler(t *testing.T) {
 	defer s.stop()
 	go s.notifier()
 
-	s.CommitConnected(CauseUnknown) // NotConnected -> NotSelected; enqueues evTCPUp
-	s.inject(evSelectAccepted, CauseUnknown)
+	s.CommitConnected(CauseUnknown)      // NotConnected -> NotSelected; enqueues evTCPUp
+	s.CommitSelected(CauseUnknown)       // NotSelected -> Selected; enqueues evSelectAccepted
 	s.inject(evDisconnect, CauseUnknown) // -> terminal NotConnected
 
 	require.Eventually(t, func() bool {
@@ -525,27 +614,23 @@ func TestSupervisor_T7TimeoutFromNotSelectedDisconnects(t *testing.T) {
 // fail — the state flips to NotConnected — confirming the no-op-from-Selected clause is what holds
 // the invariant.
 func TestSupervisor_T7TimeoutFromSelectedIsNoOp(t *testing.T) {
-	var reactionCount atomic.Int64
-	s := newSupervisor(func(_, next ConnState, _ TransitionCause) {
-		if next == NotConnectedState {
-			reactionCount.Add(1)
-		}
-	}, newHandlerPtr(), nil)
-	go s.run()
-	defer s.stop()
+	react, reactions := recordingReact()
+	s := newSupervisor(react, newHandlerPtr(), nil)
 
-	// Drive all the way to Selected.
-	s.CommitConnected(CauseUnknown) // NotConnected -> NotSelected; enqueues evTCPUp
-	s.inject(evSelectAccepted, CauseUnknown)
-	require.Eventually(t, func() bool { return s.State() == SelectedState }, time.Second, time.Millisecond)
+	// Drive all the way to Selected, one processed event at a time.
+	require.True(t, s.CommitConnected(CauseUnknown)) // NotConnected -> NotSelected
+	stepQueued(t, s)
+	require.True(t, s.CommitSelected(CauseUnknown)) // NotSelected -> Selected
+	stepQueued(t, s)
+	require.Len(t, *reactions, 2)
 
-	// A stale T7 fires: it MUST be a no-op from Selected — no state change, no NotConnected reaction.
+	// A stale T7 fires: it MUST be a no-op from Selected — no state change, no reaction.
 	s.inject(evT7Timeout, CauseUnknown)
+	stepQueued(t, s)
 
-	require.Never(t, func() bool { return s.State() != SelectedState },
-		200*time.Millisecond, 10*time.Millisecond,
+	require.Equal(t, SelectedState, s.State(),
 		"a validly-Selected session must NEVER be torn down by a stale T7 (§9.2.2)")
-	require.Zero(t, reactionCount.Load(), "evT7Timeout from Selected must fire no entering-NotConnected reaction")
+	require.Len(t, *reactions, 2, "evT7Timeout from Selected must fire no reaction")
 }
 
 // TestSupervisor_T7TimeoutLosesTieToCommitSelected is the T24b guard test: it deterministically
@@ -1284,10 +1369,10 @@ func TestSupervisor_ClosedLatchBlocksALegalEventFromANonTerminalState(t *testing
 	require.True(t, s.closed)
 	require.Empty(t, *reactions)
 
-	// A non-terminal stored state with an otherwise legal queued event (NotSelected + evSelectAccepted).
+	// A non-terminal stored state with an otherwise legal queued event (NotSelected + evDisconnect).
 	s.state.Store(uint32(NotSelectedState))
 
-	s.step(fsmCommand{ev: evSelectAccepted})
+	s.step(fsmCommand{ev: evDisconnect})
 
 	require.Equal(t, NotSelectedState, s.State(), "the closed latch must block even a legal transition")
 	require.Empty(t, *reactions, "the closed latch must block the reaction")
