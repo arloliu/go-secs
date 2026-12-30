@@ -29,7 +29,7 @@ type fsmEvent uint8
 
 const (
 	evTCPUp          fsmEvent = iota // TCP came up (a same-state no-op here; the NotConnected -> NotSelected CAS is CommitConnected's, see transition)
-	evSelectAccepted                 // Select accepted: NotSelected -> Selected (and Selected -> Selected, H2)
+	evSelectAccepted                 // Select accepted (a same-state no-op here; the NotSelected -> Selected CAS is CommitSelected's, see transition)
 	evSelectLost                     // Select lost: Selected -> NotSelected
 	evDisconnect                     // TCP dropped: Selected/NotSelected -> NotConnected
 	evClose                          // voluntary Close: any state -> NotConnected
@@ -81,10 +81,14 @@ type stateChange struct {
 // the connection-owned stopCh, NOT an epoch ctx (an involuntary disconnect cancels an epoch
 // but MUST NOT kill the supervisor — spec §5.3).
 //
-// run() is the SOLE writer of state for every transition EXCEPT TWO synchronous-CAS commits:
-// CommitConnected (NotConnected -> NotSelected, the TCP-up commit) and CommitSelected (NotSelected
-// -> Selected, the H2/§7.D Select-responder commit). Each CAS-stores its target state directly and
-// then enqueues its event (evTCPUp / evSelectAccepted) for the supervisor's dedup'd reaction/notify.
+// run() stores only NotConnected.
+// The other two states are stored only by the synchronous-CAS commits:
+// CommitConnected (NotConnected -> NotSelected, the TCP-up commit),
+// CommitSelected (NotSelected -> Selected, the H2/§7.D Select commit),
+// and CommitSelectLost (Selected -> NotSelected, the Deselect commit).
+// Each CAS-stores its target state directly and then enqueues its event (evTCPUp / evSelectAccepted / evSelectLost),
+// which only drives the supervisor's dedup'd reaction/notify:
+// by the time it is processed a later commit may have moved the state on, and it must not move it back.
 //
 // The supervisor has NO indefinite blocking point: every send it makes is non-blocking
 // (notify uses drop-OLDEST coalescing), so a concurrent Close()'s inject(evClose) always
@@ -269,8 +273,11 @@ func newSupervisor(
 // production enqueues evTCPUp only after its own NotConnected->NotSelected CAS has already succeeded,
 // so finding NotConnected at processing time means a disconnect overtook it,
 // and treating that as a legal bring-up would resurrect a generation that has already dropped.
-// evSelectAccepted is legal from BOTH NotSelected AND Selected
-// (the latter tolerates the H2 pre-commit in CommitSelected — spec §7.D).
+// evSelectAccepted is legal only from Selected, the state CommitSelected's own CAS always stores before its event is processed (spec §7.D).
+// It is NOT legal from NotSelected, for the same reason:
+// finding NotSelected at processing time means a CommitSelectLost overtook it,
+// and storing Selected again would leave the link Selected after the peer's Deselect was answered.
+// The evSelectLost behind it would then be abandoned as superseded (see step), so nothing would correct the state.
 // evClose is legal from ALL THREE states, all -> NotConnected, so Close cannot hang while dialing /
 // waiting for a passive peer.
 //
@@ -289,8 +296,8 @@ func transition(cur ConnState, ev fsmEvent) (ConnState, bool) {
 			return cur, true
 		}
 	case evSelectAccepted:
-		if cur == NotSelectedState || cur == SelectedState {
-			return SelectedState, true
+		if cur == SelectedState {
+			return cur, true
 		}
 	case evSelectLost:
 		// NotSelected is a legal (no-op-store) entry — symmetric with evTCPUp/evSelectAccepted — so
@@ -351,7 +358,9 @@ func (s *supervisor) CommitConnectedFromGeneration(gen uint64, cause TransitionC
 // CommitSelected performs the H2 §7.D synchronous responder commit: a guarded CAS NotSelected -> Selected directly on state, making IsSelected() true immediately (before the responder writes Select.rsp)
 // so data pipelined right after Select.rsp is not spuriously Rejected.
 //
-// On a successful commit it enqueues evSelectAccepted so the supervisor fires the entering-Selected reaction/notify EXACTLY ONCE (deduped on lastReacted, tolerating the pre-committed state).
+// On a successful commit it enqueues evSelectAccepted so the supervisor fires the entering-Selected reaction/notify at most once:
+// deduped on lastReacted, tolerating the pre-committed state,
+// and skipped when a Deselect or a drop has already replaced Selected as the event is processed.
 // It returns whether THIS call performed the commit; a call when already Selected is a no-op returning false.
 // cause comes from the caller, so the reason travels with the event from the site that named it.
 func (s *supervisor) CommitSelected(cause TransitionCause) (committed bool) {
@@ -536,8 +545,8 @@ func (s *supervisor) step(cmd fsmCommand) {
 
 	// Once evClose has been processed the supervisor is LATCHED closed — every later event is a no-op.
 	// This is the general backstop for the Close-vs-reconnect-Start race:
-	// a legal event queued behind evClose (evSelectAccepted from NotSelected, for instance) would otherwise still fire after Close,
-	// leaving State() misreporting and suppressing the terminal NotConnected.
+	// a legal event queued behind evClose would otherwise still fire after Close.
+	// The evTCPUp of a TCP-up commit that landed behind evClose, for instance, would report NotSelected after the terminal NotConnected.
 	// A delayed evTCPUp is additionally closed off at the table level (NotConnected + evTCPUp is illegal — see transition),
 	// but this latch is what protects every other event this race can queue.
 	// requestClose is only ever terminal (Close / failed-Open rollback, both under lifeMu), so latching cannot drop a legitimate later transition — the generation is ending.

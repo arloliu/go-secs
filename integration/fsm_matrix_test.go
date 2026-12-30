@@ -33,9 +33,8 @@ func hasStateEdge(edges []stateEdge, prev, next hsms.ConnState) bool {
 // and prev is always whatever lastReacted last held:
 // NotSelectedState (the ordinary two-step climb) or NotConnectedState (the collapsed shape below).
 // Two events can drive that fire: evSelectAccepted,
-// whose transition() entry returns SelectedState from either NotSelectedState or,
-// tolerating CommitSelected's own H2 pre-commit,
-// SelectedState itself;
+// whose transition() entry is a same-state no-op from SelectedState,
+// where CommitSelected's own H2 pre-commit has already put the state;
 // and evTCPUp,
 // whose own entry now also tolerates a Select commit's CAS
 // that raced ahead of it (transition(SelectedState, evTCPUp) is a same-state no-op).

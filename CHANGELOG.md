@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the reply was lost, and a Reject could count as a linktest failure.
 - `hsmsss`: data sent right after a Select is accepted can no longer overtake the `Select.rsp`.
   The peer was not Selected yet when it read such a message, and answered it with a `Reject.req`.
+- `hsms`: a peer that deselects right after a Select no longer leaves the connection in Selected.
+  The Deselect was answered with success, but the Select's own event, processed late, stored Selected again.
+  The connection then refused the peer's next Select as already active,
+  and T7 did not end the link, because it only applies when not Selected.
+  State handlers and lifecycle subscribers may not be told of such a short Select.
 
 ## [2.8.0] - 2026-10-24
 
