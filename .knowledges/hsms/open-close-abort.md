@@ -10,7 +10,7 @@ verified:
 sources:
   - {resource: hsms/connection_lifecycle.go, digest: sha256:84c70134ab8b14a4, revision: be7a75b}
   - {resource: hsms/connection.go, digest: sha256:42714e9581c0b14e, revision: da56326}
-  - {resource: hsms/endpoint.go, digest: sha256:b2d226b53d367d41, revision: da56326}
+  - {resource: hsms/endpoint.go, digest: sha256:8b0fd3f469ed0830, revision: a6723c0}
   - {resource: internal/gencap/gencap.go, digest: sha256:303c2541c1d85c1e, revision: a28bca8}
   - {resource: hsmsss/transport.go, digest: sha256:038b98574e452c16, revision: be7a75b}
   - {resource: hsmsss/transport_active.go, digest: sha256:689f931cb195678f, revision: be7a75b}

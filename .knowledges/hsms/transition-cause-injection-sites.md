@@ -3,15 +3,13 @@ type: Mechanic
 title: Where a TransitionCause is chosen, and why one transition can swallow another's cause
 description: The full transition-source to cause map, why the cause is picked at the injection site rather than derived in the FSM, how the cause crosses from a transport package into hsms, and the ways a cause never reaches a subscriber.
 tags: [hsms, lifecycle, supervisor, fsm, observability]
-status: stable
-generated: {by: "claude/opus-5.5", at: 2026-09-26T10:19:32Z}
-verified:
-  - {by: "openai/gpt-5.6-terra", at: 2026-09-30T10:57:34Z}
+status: draft
+generated: {by: "claude/opus-5.6", at: 2026-12-30T05:52:23Z}
 sources:
   - {resource: hsms/lifecycle.go, digest: sha256:5c6fef9f2a58e9f9, revision: be7a75b}
   - {resource: hsms/session.go, digest: sha256:2496fbf0a3e18e86, revision: d059562}
   - {resource: hsms/handler_panic.go, digest: sha256:7c995367269a8805, revision: be7a75b}
-  - {resource: hsms/supervisor.go, digest: sha256:6503d966a4eeeca3, revision: a28bca8}
+  - {resource: hsms/supervisor.go, digest: sha256:284a00a7c36601ef, revision: a6723c0}
   - {resource: hsms/connection_lifecycle.go, digest: sha256:84c70134ab8b14a4, revision: be7a75b}
   - {resource: hsms/connection_runtime.go, digest: sha256:7a7016e50475a610, revision: a28bca8}
   - {resource: hsms/connection_send.go, digest: sha256:a7107aa76b8184e0, revision: a28bca8}
@@ -247,13 +245,33 @@ since `connection.commitTCPUp` returns socket acceptance regardless of the CAS r
 and `CommitSelectedFromGeneration` would CAS out of the resurrected `NotSelected`.
 As implemented, the late report is ignored and the state stays `NotConnected`, so nothing is resurrected.
 
+**A late Select report overtaken by a Deselect.**
+A Deselect can commit between `CommitSelected`'s CAS and the processing of its `evSelectAccepted`.
+`transition(NotSelected, evSelectAccepted)` is illegal, so that report is ignored.
+The `evSelectLost` behind it reports `NotSelected` only if that differs from `lastReacted`.
+On a link that had already reported `NotSelected` it fires nothing:
+neither the Select nor the Deselect reaches a subscriber, and neither does their cause.
+On a link whose bring-up collapsed into one event, `Selected` is already reported, so the Deselect is reported with its cause.
+If the pair were legal, it would store `Selected` again after the Deselect was answered.
+The `evSelectLost` behind it would then be abandoned,
+because `step` reads `Selected` there as a newer Select that superseded the Deselect,
+so the link would stay `Selected`: `evT7Timeout` is illegal from there, and the peer's next Select commit fails its CAS.
+
+The decision rests on the state `step` loaded.
+A Deselect that commits after that load does not stop the report under way:
+the entry into `Selected` goes out if it was not reported yet,
+and the `evSelectLost` reports the way back unless a newer Select superseded it.
+
+`Selected` and `NotSelected` are therefore stored only by the synchronous commits;
+the events they queue only report, and `run()` stores nothing but `NotConnected`.
+
 # Where to look
 
 - causes and subscription storage: `hsms/lifecycle.go` →
   `TransitionCause`, `LifecycleEvent`, `connection.SubscribeLifecycle`, `connection.cancelLifecycle`
 - event plumbing: `hsms/supervisor.go` → `fsmCommand`, `stateChange`, `inject`, `injectFrom`, `step`, `fireTransition` (takes a `stateChange`), `notifySubs`
 - the identity a transition reports: `hsms/supervisor.go` → `transitionIdentity`, `supervisor.curEpoch`, `supervisor.closeEpoch`
-- dedup, the drop exception, and the late-TCP-up rejection: `hsms/supervisor.go` → `step`, `lastReacted`, `transition`;
+- dedup, the drop exception, and the rejection of late TCP-up and Select reports: `hsms/supervisor.go` → `step`, `lastReacted`, `transition`;
   the reaction that reads the reported `prev`: `hsms/connection_lifecycle.go` → `(*connection).react`
 - cause-carrying disconnect: `hsms/connection_lifecycle.go` → `TCPDownWithCause`, `TCPDownFromGeneration`, `injectDisconnect`;
   the unnamed T7 report and its report-time binding: `hsms/connection_runtime.go` → `T7Expired`, `injectT7Expiry`;

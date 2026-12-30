@@ -1,6 +1,9 @@
 # Log
 
 ## 2026-12-30
+* **Update**: [Where a TransitionCause is chosen, and why one transition can swallow another's cause](/hsms/transition-cause-injection-sites.md) a Select report that a Deselect overtook is ignored, so only the synchronous commits store `Selected` and `NotSelected`; draft.
+* **Update**: [How the Select.rsp stays ahead of data](/hsms/select-rsp-before-data.md) and [How the three synchronous commits are fenced against an ended generation](/hsms/synchronous-commit-gate.md) no longer say a queued Select event can store `Selected`; draft.
+* Digest/revision-only refresh to `a6723c0`, prose untouched: [How a queued report from an ended generation is kept off its successor](/hsms/generation-report-fence.md), [How a user callback's panic or Goexit is contained](/hsms/handler-panic-goexit-isolation.md), [The inbound generation fence](/hsms/inbound-generation-fence.md), [How Close interrupts a blocked Open](/hsms/open-close-abort.md), [Reconnect backoff scope — what resets it, and what doesn't](/hsms/reconnect-backoff-scope.md), [Who owns the reconnect retry after a failed Start](/hsms/reconnect-retry-ownership.md), [The B1/B2 Selected gates on the send path](/hsms/selected-gates.md), [How a shutdown joins the per-Open supervisor](/hsms/supervisor-join.md), [Where the HSMS-SS profile overrides the generic core](/hsmsss/e37-1-narrows-e37-generic.md).
 * **Creation**: [How the Select.rsp stays ahead of data](/hsms/select-rsp-before-data.md) the list of queued control messages and the data write that flushes it; draft.
 * **Update**: [The reply registry's two-legged control exemption](/hsms/reply-matching-control-exemption.md) a data message, or a Reject.req that names one, now misses a control registration; draft.
 * **Update**: [How a reply wait ends with at most one result](/hsms/reply-wait-claim.md) the same miss, among the checks before the claim; draft.
