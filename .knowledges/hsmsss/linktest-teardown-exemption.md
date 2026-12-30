@@ -15,7 +15,7 @@ sources:
   - {resource: hsms/connection_lifecycle.go, digest: sha256:4969581282017392, revision: 53924b5}
   - {resource: hsms/epoch.go, digest: sha256:8632e47068355edd, revision: 53924b5}
   - {resource: hsmsss/transport.go, digest: sha256:038b98574e452c16, revision: be7a75b}
-  - {resource: hsmsss/transport_active.go, digest: sha256:689f931cb195678f, revision: be7a75b}
+  - {resource: hsmsss/transport_active.go, digest: sha256:811f9ed7b12f299f, revision: d5217bb}
   - {resource: hsmsss/transport_passive.go, digest: sha256:f00a1ae9c47094d4, revision: be7a75b}
 ---
 
