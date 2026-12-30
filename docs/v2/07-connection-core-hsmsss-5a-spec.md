@@ -417,7 +417,9 @@ func (s *supervisor) inject(ev fsmEvent)     // select { events <- ev | <-runDon
 ```
 
 - `run()`: single writer for async transitions; **lifetime = the Open/Close cycle, NOT an epoch**. `select` on
-  `<-stopCh` (→ return; closed by `sup.stop()` from `Close` AFTER `e.wait()`) / `events`. **There is NO
+  `<-stopCh` (→ apply an `evClose` that is still queued, with what is queued ahead of it, then return;
+  closed by `sup.stop()` from `Close` AFTER `e.wait()`, which returns before the `evClose` is applied
+  when the pinned epoch was already torn down) / `events`. **There is NO
   `ctx.Done()→evClose` synthesis** (Codex round-6): `evClose` is ONLY ever the *pinned* one from `requestClose(e)`,
   so the `evClose` handler's `s.closeEpoch.Load().teardown()` is never a nil deref, and an involuntary
   epoch-ctx cancellation (a disconnect) never kills the supervisor. On a dequeued `ev`:
@@ -456,6 +458,10 @@ func (s *supervisor) inject(ev fsmEvent)     // select { events <- ev | <-runDon
   simply the initiator. Pinning the epoch (not reading `c.cur`) guarantees the supervisor tears down the SAME
   generation `Close` is waiting on, even if a reconnect were racing (the G2 fence, §5.2, prevents a new `cur` after
   `shutdown`, but pinning is belt-and-suspenders and removes the read-race entirely).
+  When the handler reads `NotConnected`, it ends the pinned generation in the same `genGate` section (`epoch.markEndedIf`):
+  a first TCP-up (§7.D) then either landed before the read and is dropped by the transition, or is refused.
+  Otherwise it could commit after the read, and `State()` would stay `NotSelected` after `Close`.
+  From the other states a live generation ends in the teardown, after the farewell, so replies are still delivered until then.
 - **The `events` channel is the supervisor's COMMAND queue — enqueues are GUARANTEED, never dropped** (binding —
   fixes the lossy-`evSelectAccepted` Codex round-2 caught). `inject(ev)` uses a **blocking bounded** send (or a
   channel sized so a command cannot be lost); dropping `evSelectAccepted` after `CommitSelected` pre-committed

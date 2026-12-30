@@ -1343,7 +1343,7 @@ func (c *connection) liveEpoch(gen uint64) *epoch {
 // and only the second one is a discarded commit.
 //
 // The RLock spans the whole decision: resolve the live generation, verify liveness, and run the CAS.
-// epoch.markEnded takes the same gate for writing at the top of teardown,
+// epoch.markEnded takes the same gate for writing, at the top of teardown at the latest,
 // so this section is ordered wholly before or wholly after the end of any generation.
 // Observing ended false therefore means the CAS lands while gen is still the working generation —
 // no successor can exist yet, because every successor publish is downstream of a teardown that has already latched ended.

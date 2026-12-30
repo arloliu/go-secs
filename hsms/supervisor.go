@@ -499,6 +499,11 @@ func (s *supervisor) commitWith(gen uint64, cas func() bool, ev fsmEvent, cause 
 // requestClose(e), so the evClose handler's closeEpoch.Load().teardown() is never a nil deref
 // and an involuntary epoch-ctx cancellation never kills the supervisor. Closing notify and
 // runDone on return drains the notifier (H4/H5) and makes inject a safe no-op after stop.
+//
+// An evClose that is still queued when stopCh closes is applied first, with what is queued ahead of it.
+// A Close does not wait for its evClose when the pinned epoch is already torn down,
+// and a generation whose Start failed after TCP-up is torn down before its state is reset (see connectLoopStartFailure).
+// Nothing behind the evClose is read, so a transport that keeps reporting cannot delay the return.
 func (s *supervisor) run() {
 	defer close(s.notify)
 	defer close(s.runDone)
@@ -506,6 +511,15 @@ func (s *supervisor) run() {
 	for {
 		select {
 		case <-s.stopCh:
+			for !s.closed {
+				select {
+				case cmd := <-s.events:
+					s.step(cmd)
+				default:
+					return
+				}
+			}
+
 			return
 		case cmd := <-s.events:
 			s.step(cmd)
@@ -534,9 +548,11 @@ func (s *supervisor) run() {
 // evT7Timeout store is a CAS(cur -> next) (not a plain Store), and evSelectLost is abandoned when the
 // state is observed Selected (a pipelined re-Select re-committed after CommitSelectLost's CAS) — in
 // both cases step early-returns and leaves the committed Selected session intact rather than tearing
-// it down / flapping it (§9.2.2). Regardless of the
-// transition, evClose additionally and unconditionally
-// initiates teardown of the PINNED epoch (idempotent closeOnce) so a Close while already
+// it down / flapping it (§9.2.2).
+// An evClose that finds NotConnected ends the PINNED epoch at once,
+// so a link that comes up at that moment is dropped or refused (see loadState).
+// Regardless of the transition, evClose additionally and unconditionally
+// initiates teardown of that epoch (idempotent closeOnce) so a Close while already
 // NotConnected — where no transition fires — still initiates teardown and Close's e.wait()
 // cannot hang (spec §5.3). closeEpoch is nil-guarded so a raw evClose (no requestClose) is a
 // safe no-op.
@@ -546,7 +562,8 @@ func (s *supervisor) step(cmd fsmCommand) {
 	// Once evClose has been processed the supervisor is LATCHED closed — every later event is a no-op.
 	// This is the general backstop for the Close-vs-reconnect-Start race:
 	// a legal event queued behind evClose would otherwise still fire after Close.
-	// The evTCPUp of a TCP-up commit that landed behind evClose, for instance, would report NotSelected after the terminal NotConnected.
+	// The evTCPUp of a TCP-up that committed just before evClose was applied, for instance,
+	// would report NotSelected after the terminal NotConnected.
 	// A delayed evTCPUp is additionally closed off at the table level (NotConnected + evTCPUp is illegal — see transition),
 	// but this latch is what protects every other event this race can queue.
 	// requestClose is only ever terminal (Close / failed-Open rollback, both under lifeMu), so latching cannot drop a legitimate later transition — the generation is ending.
@@ -560,7 +577,7 @@ func (s *supervisor) step(cmd fsmCommand) {
 		closing = s.closeEpoch.Load()
 	}
 
-	cur := ConnState(s.state.Load())
+	cur := s.loadState(closing)
 
 	// Generation match.
 	// An event carrying a generation (epoch.id) is honored only while THAT generation is still the live one;
@@ -667,6 +684,33 @@ func (s *supervisor) step(cmd fsmCommand) {
 			closing.teardown(s.resolveCloseTimeout())
 		}
 	}
+}
+
+// loadState reads the state step applies an event to.
+// closing is the epoch an evClose tears down, or nil for any other event.
+//
+// When an evClose finds NotConnected, the link of that generation may still come up for the first time,
+// and nothing later would undo that: evClose from NotConnected stores nothing, and every later event is ignored.
+// The generation therefore ends here rather than in the teardown at the end of step,
+// in the same gate section as the read:
+// a TCP-up either landed before the read and is dropped by the transition, or is refused.
+//
+// From any other state step's store is enough, because a generation admits only one TCP-up,
+// and the generation must stay live until the farewell is written:
+// a reply that arrives meanwhile still has to reach its sender.
+func (s *supervisor) loadState(closing *epoch) ConnState {
+	if closing == nil {
+		return ConnState(s.state.Load())
+	}
+
+	var cur ConnState
+	closing.markEndedIf(func() bool {
+		cur = ConnState(s.state.Load())
+
+		return cur == NotConnectedState
+	})
+
+	return cur
 }
 
 // transitionIdentity returns the generation and socket a transition driven by cmd belongs to,

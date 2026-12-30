@@ -1076,6 +1076,34 @@ func stepQueued(t *testing.T, s *supervisor) {
 	s.step(<-s.events)
 }
 
+// TestSupervisor_StopAppliesQueuedClose stops a supervisor whose evClose is still queued between other events.
+// The evClose must be applied, and what is behind it left alone:
+// a transport that keeps reporting would otherwise keep run, and the Close that joins it, from returning.
+// run picks at random while both the stop and an event are ready,
+// so 64 events on each side leave no realistic chance of a pass without either half.
+func TestSupervisor_StopAppliesQueuedClose(t *testing.T) {
+	const around = 64
+
+	s := newSupervisorWithEventsCap(func(_, _ ConnState, _ TransitionCause) {}, newHandlerPtr(), nil, 2*around+1)
+	s.state.Store(uint32(NotSelectedState))
+
+	for range around {
+		s.inject(evTCPUp, CauseLocalOpen)
+	}
+
+	s.requestClose(nil, CauseLocalClose)
+
+	for range around {
+		s.inject(evDisconnect, CauseIOError)
+	}
+
+	s.stop()
+	s.run()
+
+	require.Equal(t, NotConnectedState, s.State())
+	require.NotEmpty(t, s.events)
+}
+
 // waitEpochBounded bounds e.wait(), the epoch's ONLY blocking teardown-result read: a regression
 // that never closes e.done must fail this test instead of hanging it.
 // It also proves teardown fully COMPLETED —
