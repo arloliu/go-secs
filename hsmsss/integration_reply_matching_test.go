@@ -27,14 +27,10 @@ package hsmsss
 //   - Leg 2 alone: with leg 1 (isData) still gating, a control-registered entry (isData=false)
 //     never reaches the type-assertion code at all, so these two tests keep passing here.
 //
-// isData is also load-bearing beyond this file's two tests: it guards a genuine
-// DATA secondary whose System Bytes collide with an open CONTROL transaction (e.g. Select.req
-// colliding with an in-flight data reply's System Bytes) — a case where leg 2 passes (the result
-// really is a *DataMessage) and only isData keeps it uncompared.
-// That door is driven by
-// hsms/reply_matching_test.go's TestReplyMatching_ControlRegistration_DataSecondaryDeliveredUncompared
-// and hsms/reply_registry_test.go's TestReplyRegistry_ControlExemption_RegistrationLeg, both of
-// which fail when isData is removed and pass when it is restored.
+// isData also decides the mirror case, which these two tests do not reach:
+// a DATA secondary whose System Bytes collide with an open CONTROL transaction is a miss, not that transaction's answer.
+// hsms/reply_matching_test.go's TestReplyMatching_ControlPrimary_DataSecondaryMustMiss
+// and hsms/reply_registry_test.go's TestReplyRegistry_ControlRegistration_DataResultMustMiss drive it.
 
 import (
 	"testing"

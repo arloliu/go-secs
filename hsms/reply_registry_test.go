@@ -147,28 +147,43 @@ func TestReplyRegistry_FieldMatching(t *testing.T) {
 	}
 }
 
-// TestReplyRegistry_ControlExemption_RegistrationLeg proves the exemption's first leg: an entry
-// registered with isData=false (a control primary — Select/Deselect/Linktest) is never compared,
-// regardless of how wildly the routed result's fields would diverge if it WERE a data candidate.
-// Control messages have no Stream()/Function() at all, so route must not even attempt the type
-// assertion's field comparison path for these entries.
-func TestReplyRegistry_ControlExemption_RegistrationLeg(t *testing.T) {
-	r := newReplyRegistry()
+// TestReplyRegistry_ControlRegistration_DataResultMustMiss is the mirror of TestReplyRegistry_DataRegistration_ControlResultMustMiss:
+// neither a data secondary nor a Reject.req that names a data message answers a control primary,
+// even when it carries that primary's System Bytes.
+// The registration must survive the miss, so the genuine control response can still complete it.
+func TestReplyRegistry_ControlRegistration_DataResultMustMiss(t *testing.T) {
 	key := [4]byte{1, 1, 1, 1}
-	ch := r.registerControl(key) // isData false: a control primary (e.g. Select.req)
-	defer r.deregister(key)
+	rsp, err := NewLinktestRsp(NewLinktestReq(key))
+	require.NoError(t, err)
 
-	// Even a *DataMessage result with wildly different fields must deliver uncompared: a
-	// control-registered entry is never a compared candidate.
-	reply := replyDM(9, 9)
-	delivered, mismatched := r.route(key, replyResult{msg: reply}, true) // strict: would matter if compared
+	tests := []struct {
+		name string
+		res  replyResult
+	}{
+		{name: "data reply", res: replyResult{msg: replyDM(1, 2)}},
+		{name: "data abort", res: replyResult{msg: replyDM(1, 0)}},
+		{name: "Reject of a data message", res: replyResult{err: &RejectError{Reason: RejectNotSelected}, rejectsData: true}},
+	}
 
-	require.True(t, delivered, "a control-registered entry always delivers uncompared")
-	require.False(t, mismatched, "a control-registered entry never counts as a field mismatch")
-	select {
-	case <-ch:
-	default:
-		t.Fatal("the routed result must reach the sender channel")
+	for _, tt := range tests {
+		for _, strict := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/strict=%t", tt.name, strict), func(t *testing.T) {
+				r := newReplyRegistry()
+				ch := r.registerControl(key)
+
+				delivered, mismatched := r.route(key, tt.res, strict)
+				require.False(t, delivered)
+				require.False(t, mismatched, "a miss of the wrong kind is not a stream or function mismatch")
+				require.Empty(t, ch)
+
+				delivered, _ = r.route(key, replyResult{msg: rsp}, strict)
+				require.True(t, delivered, "the control response must still complete the wait")
+				require.Same(t, rsp, (<-ch).msg)
+
+				delivered, _ = r.route(key, tt.res, strict)
+				require.False(t, delivered, "a data message is never a duplicate of a control response")
+			})
+		}
 	}
 }
 

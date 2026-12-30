@@ -414,11 +414,13 @@ func isSecondaryReply(dm *DataMessage) bool {
 // A hit does not prove the waiter received the value:
 // replyRegistry.route still reports a hit, and discards the result,
 // when a duplicate reply finds the wait already claimed by an earlier reply.
-// A miss has four causes: the registry has no open transaction for these System Bytes;
+// A miss has five causes: the registry has no open transaction for these System Bytes;
 // (WithStrictReplyMatching only) the candidate's stream/function diverged from the registered primary (E37 §9.4.1);
 // or a control response (Select.rsp/Deselect.rsp/Linktest.rsp) answering an open DATA transaction,
 // which is always a miss regardless of strict —
 // a control response has no stream/function to validate against a data primary in the first place;
+// or a data message, or a Reject.req that names one, meeting an open CONTROL transaction,
+// which it does not answer even though the System Bytes match;
 // or an S9 error message already ended the wait (WithS9Correlation).
 // Each miss kind is handled differently by the caller — see the §8.3.20 paragraph below;
 // a miss leaves the registration and its claim state unchanged,
@@ -470,7 +472,12 @@ func (c *connection) routeReplyOn(e *epoch, msg Message) bool {
 		// E37 entity ever assigns, but which GetRejectReasonCode would reject — faithful reporting
 		// beats validation on this inbound path.
 		header := msg.HeaderBytes()
-		delivered, mismatched = e.replies.route(msg.SystemBytes(), replyResult{err: &RejectError{Reason: header[3]}}, strict)
+		// Header byte 2 is the SType of the rejected message (E37 §8.3.21), 0 for a data message.
+		// With reason PTypeNotSupported it is the PType instead, which does not tell the two kinds apart,
+		// so such a Reject may still end either kind of wait.
+		rejectsData := header[3] != RejectPTypeNotSupported && header[2] == byte(DataMsgType)
+		delivered, mismatched = e.replies.route(msg.SystemBytes(),
+			replyResult{err: &RejectError{Reason: header[3]}, rejectsData: rejectsData}, strict)
 	} else {
 		delivered, mismatched = e.replies.route(msg.SystemBytes(), replyResult{msg: msg}, strict)
 	}

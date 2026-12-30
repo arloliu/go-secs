@@ -11,6 +11,9 @@ import (
 type replyResult struct {
 	msg Message
 	err error
+	// rejectsData marks a *RejectError whose Reject.req names a data message.
+	// It answers a data primary only, whatever primary its System Bytes find (see route).
+	rejectsData bool
 }
 
 // The claim states of a replyWaiter.
@@ -140,13 +143,21 @@ func (r replyRegistry) deregister(key [4]byte) {
 // A candidate is compared ONLY when both legs hold:
 // the entry was registered for a DATA primary (want.isData) AND the routed result itself carries a *DataMessage.
 // This is the E37 §9.4.1 control-transaction exemption:
-// Select/Deselect/Linktest responses register with isData false (a *ControlMessage has no Stream()/Function() to compare),
+// Select/Deselect/Linktest requests register with isData false (a *ControlMessage has no Stream()/Function() to compare),
 // and an inbound Reject.req answering a data primary routes as a field-less *RejectError (res.msg == nil), never a *DataMessage —
 // a terminal rejection (E37 §8.3.11), not a reply to validate.
 // Both bypass comparison and go on to the claim below; only an open wait receives them.
 //
-// A third combination looks similar but is NOT uncompared delivery:
-// a DATA registration (want.isData) answered by a *ControlMessage result.
+// Two more combinations look similar but are NOT uncompared delivery, because the kinds do not match.
+//
+// The first is a CONTROL registration answered by a *DataMessage, or by a Reject.req that names a data message (res.rejectsData).
+// Either one answers a data message that shares the System Bytes of our control request.
+// Messages an application forwards (ForwardDataMessage) keep the System Bytes their sender chose,
+// so they can collide with the ones this connection gives its own linktests.
+// route reports a miss, (false, false), whatever strict says and whether or not the wait is still open:
+// the data reply falls through to the data handlers, and the control request keeps waiting for its own response.
+//
+// The second is a DATA registration (want.isData) answered by a *ControlMessage result.
 // A control response cannot answer a data primary —
 // it has no Stream()/Function() to validate against one in the first place —
 // so route reports a miss instead of delivering it: (false, false), unconditionally, regardless of strict.
@@ -180,7 +191,11 @@ func (r replyRegistry) route(key [4]byte, res replyResult, strict bool) (deliver
 		return false, false
 	}
 
-	if w.isData {
+	if !w.isData {
+		if _, answersData := res.msg.(*DataMessage); answersData || res.rejectsData {
+			return false, false
+		}
+	} else {
 		// A control response cannot answer a data primary: report a miss,
 		// so the transport can Reject it (reason 3, E37 §8.3.20) and the transaction stays open for its genuine reply.
 		// A RejectError result (res.msg == nil) still delivers below.

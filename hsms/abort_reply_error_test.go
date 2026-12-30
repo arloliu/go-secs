@@ -361,23 +361,25 @@ func TestAbortReplyError_OrphanReachesHandlers(t *testing.T) {
 	}
 }
 
-// TestAbortReplyError_ControlTransactionUnaffected answers a Linktest.req with a data S1F0 carrying its System Bytes.
-// A control registration accepts any result uncompared, and the option applies only to data transactions,
-// so the S1F0 is returned with a nil error.
-//
-// Teeth: dropping the isData condition from the option check makes this return ErrTransactionAborted.
+// TestAbortReplyError_ControlTransactionUnaffected sends a Linktest.req and routes a data S1F0 with its System Bytes first.
+// The S1F0 answers a data message, not the linktest,
+// so the linktest completes with its own Linktest.rsp and no ErrTransactionAborted.
 func TestAbortReplyError_ControlTransactionUnaffected(t *testing.T) {
 	c, _ := newTestSendConn(t, SelectedState, WithAbortReplyError(true))
 	sb := [4]byte{0, 0, 0, 3}
+	req := NewLinktestReq(sb)
+	rsp, err := NewLinktestRsp(req)
+	require.NoError(t, err)
 
 	c.testHookBeforeReplyWait = func() {
-		require.True(t, c.RouteReply(mustAbortReply(t, 1, sb)))
+		require.False(t, c.RouteReply(mustAbortReply(t, 1, sb)))
+		require.True(t, c.RouteReply(rsp))
 	}
 
-	reply, err := c.sendWaitReply(t.Context(), NewLinktestReq(sb))
+	reply, err := c.sendWaitReply(t.Context(), req)
 
 	require.NoError(t, err)
-	require.NotNil(t, reply)
+	require.Same(t, rsp, reply)
 	require.Zero(t, c.cur.Load().replies.len())
 }
 
