@@ -225,7 +225,8 @@ A new setting therefore needs the new proxy first, and the new client after it.
   This is checked when a client becomes ready and when a message joins `held`.
   Without it, an event no client ever answers would be sent again at every restart, for days.
 - More than `queueSize` in the two queues of an equipment leg together ends that leg, with an error in the log.
-  The limit counts whole frames: 14 bytes plus the body of each message.
+  The limit counts the memory a message takes: its body plus 400 bytes.
+  Counting only the bytes on the wire let a queue of messages without a body take 26 times its limit.
   Dropping single messages instead would lose data without anyone noticing.
 - `queueSize` limits one target, not the process.
   Rule 11 covers the sum.
@@ -719,7 +720,7 @@ These stop the start with an error:
 
 - `allowedTargets` missing, or an entry of `allowedTargets` that is not a network;
 - a duration that is not positive, except `equipment.linktest.interval`, where 0 turns the linktest off;
-- a threshold below 1, a safety margin that is not at least 0 and below 1, or a `queueSize` below the largest frame, `hsms.MaxMessageSize` plus its 4 length bytes;
+- a threshold below 1, a safety margin that is not at least 0 and below 1, or a `queueSize` without room for the largest message;
 - an unknown key, or a second YAML document in the file.
   fuda ignores those, so the proxy decodes the file once more with `KnownFields` of `yaml.v3`.
 

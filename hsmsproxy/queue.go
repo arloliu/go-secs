@@ -8,8 +8,9 @@ import (
 	"github.com/arloliu/go-secs/v2/hsms"
 )
 
-// frameOverhead is what a message takes on the wire besides its body: the length field and the header.
-const frameOverhead = 14
+// messageOverhead is about what a queued message takes in memory besides its body:
+// the message as go-secs holds it, its place in the queue, and its entry in waiting.
+const messageOverhead = 400
 
 // message is a data message on its way through the proxy.
 type message struct {
@@ -32,7 +33,7 @@ type queues struct {
 	waiting map[uint32][]*message
 	// out are the messages for the equipment.
 	out list.List
-	// bytes is the size of all queued messages.
+	// bytes is about the memory that all queued messages take.
 	bytes int64
 }
 
@@ -47,7 +48,7 @@ func messageAt(e *list.Element) *message {
 	return m
 }
 
-func (m *message) size() int64 { return frameOverhead + int64(m.BodyLen()) }
+func (m *message) size() int64 { return messageOverhead + int64(m.BodyLen()) }
 
 // hold queues a message for the client.
 func (q *queues) hold(data *hsms.DataMessage) {

@@ -210,10 +210,10 @@ func TestMemory_LargeSizes(t *testing.T) {
 	require.Empty(t, h.log.Lines("leg ended"))
 
 	h.read(equipment.addr, func(l *link) {
-		l.equipment.bytes += 3<<30 - 28 // as if that much were queued
+		l.equipment.bytes += 3<<30 - 2*messageOverhead // as if that much were queued
 		l.limit(l.equipment)
 		require.False(t, l.equipment.ended)
-		l.equipment.bytes += 28
+		l.equipment.bytes += 2 * messageOverhead
 		l.limit(l.equipment)
 		require.True(t, l.equipment.ended)
 	})

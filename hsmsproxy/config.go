@@ -46,9 +46,11 @@ type Config struct {
 	// A client can send another value for its target.
 	ResendUnanswered bool `yaml:"resendUnanswered" default:"true"`
 
-	// QueueSize limits the bytes queued for one target, both directions together.
-	// It must have room for the largest message, [github.com/arloliu/go-secs/v2/hsms.MaxMessageSize] plus 4 bytes.
-	QueueSize fuda.ByteSize `yaml:"queueSize" default:"32MiB" validate:"gte=16777219"`
+	// QueueSize limits the memory for the messages queued for one target, both directions together.
+	// A message counts as its body plus 400 bytes, which is about what it takes besides.
+	// The limit must have room for the largest message, whose body is
+	// [github.com/arloliu/go-secs/v2/hsms.MaxMessageSize] less the 10 bytes of the header.
+	QueueSize fuda.ByteSize `yaml:"queueSize" default:"32MiB" validate:"gte=16777605"`
 
 	// Memory holds the settings of the memory guard.
 	Memory MemoryConfig `yaml:"memory"`

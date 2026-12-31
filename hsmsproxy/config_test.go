@@ -51,7 +51,7 @@ func TestDefaultConfig(t *testing.T) {
 	require.Equal(t, want, got, "the file has the same defaults")
 
 	// The largest message has to fit; the limit in the tag cannot name the constant.
-	require.EqualValues(t, 16777219, hsms.MaxMessageSize+4)
+	require.EqualValues(t, 16777605, hsms.MaxMessageSize-10+messageOverhead)
 }
 
 // The README shows a file with every setting and its default.
