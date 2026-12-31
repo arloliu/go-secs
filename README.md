@@ -422,6 +422,10 @@ cfg, err := hsmsss.NewConfig("127.0.0.1", 5000,
 )
 ```
 
+Each link keeps one buffer for the outbound frames it hands to the observer.
+A frame over 512 KiB gets a buffer of its own, freed after the call, so a large recipe does not stay in memory;
+`hsms.WithWireObserverBufferLimit` changes that limit.
+
 A socket observer sees each socket come up and close, and the failure that closed it, if any:
 
 ```go

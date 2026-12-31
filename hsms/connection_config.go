@@ -61,6 +61,7 @@ type ConnectionConfig struct {
 	asyncSendErrHandler        func(msg Message, err error)
 	txObserver                 func(TxEvent)
 	wireObserver               func(WireEvent)
+	wireObserverBufferLimit    int
 	socketObserver             func(SocketEvent)
 	reconnectBackoffInitial    time.Duration
 	reconnectBackoffMultiplier float64
@@ -89,6 +90,7 @@ func DefaultConnectionConfig() *ConnectionConfig {
 		senderQueueSize:            64,
 		closeTimeout:               10 * time.Second,
 		writeTimeout:               30 * time.Second,
+		wireObserverBufferLimit:    512 << 10,
 		logger:                     logger.Default(),
 		reconnectBackoffInitial:    100 * time.Millisecond,
 		reconnectBackoffMultiplier: 2.0,
@@ -872,11 +874,38 @@ func WithTransactionObserver(fn func(TxEvent)) ConnOption {
 //
 // Passing nil (the default) disables the hook.
 // With an observer installed, an outbound frame is copied into a scratch buffer reused for the life of the link,
-// so observation adds no allocation per frame once that buffer has grown to the largest frame written;
-// the courtesy Separate alone is copied into a buffer of its own, once per graceful close.
+// so observation adds no allocation per frame once that buffer has grown to the largest frame written.
+// Two kinds of frame are copied into a buffer of their own instead:
+// one larger than the limit that [WithWireObserverBufferLimit] sets,
+// and the courtesy Separate, once per graceful close.
 func WithWireObserver(fn func(WireEvent)) ConnOption {
 	return func(c *ConnectionConfig) error {
 		c.wireObserver = fn
+
+		return nil
+	}
+}
+
+// WithWireObserverBufferLimit sets the largest buffer, in bytes,
+// that a link keeps for the copies of outbound frames it hands to the observer of [WithWireObserver].
+//
+// A larger frame is copied into a buffer of its own, which is freed after the call,
+// so one large message, such as a recipe, does not hold its size in memory until the link ends.
+// The price is one allocation of the frame's size for each such frame.
+//
+// n counts the whole frame: the 4-byte length prefix, the 10-byte header and the body.
+// The default is 512 KiB; 0 keeps no buffer, and a negative n is an error.
+// Without a wire observer the limit has no effect.
+//
+// The limit can be changed while the connection is open.
+// A lower one counts for the frames that follow; a buffer the link already keeps stays until the link ends.
+func WithWireObserverBufferLimit(n int) ConnOption {
+	return func(c *ConnectionConfig) error {
+		if n < 0 {
+			return errors.New("WithWireObserverBufferLimit: limit must be >= 0")
+		}
+
+		c.wireObserverBufferLimit = n
 
 		return nil
 	}

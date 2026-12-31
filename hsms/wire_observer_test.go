@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/arloliu/go-secs/v2/secs2"
 	"github.com/stretchr/testify/require"
 )
 
@@ -346,6 +347,58 @@ func TestWireObserver_WriteFrameNoExtraAllocs(t *testing.T) {
 	}
 
 	require.Positive(t, sink)
+}
+
+// A frame over the buffer limit is reported whole and leaves no buffer of its size behind,
+// so a link does not hold the memory of the largest message it ever sent.
+func TestWireObserver_BufferLimit(t *testing.T) {
+	// send writes a data message whose frame has size bytes, and returns what the link keeps afterwards.
+	send := func(t *testing.T, c *connection, log *wireLog, size int) int {
+		t.Helper()
+
+		const overhead = 4 + 10 + 4 // length prefix, header, and the item header of a body of 64 KiB or more
+		msg, err := NewDataMessage(7, 3, false, 0, [4]byte{0, 0, 0, 1}, secs2.B(make([]byte, size-overhead)))
+		require.NoError(t, err)
+
+		want := msg.ToBytes()
+		require.Len(t, want, size)
+
+		e := c.cur.Load()
+		require.NoError(t, c.writeFrame(context.Background(), e, msg))
+
+		events := log.snapshot()
+		require.True(t, bytes.Equal(want, events[len(events)-1].Frame), "the observer must see the whole frame")
+
+		return cap(e.wireScratch)
+	}
+
+	for name, tt := range map[string]struct {
+		opts  []ConnOption
+		limit int
+	}{
+		"default": {nil, 512 << 10},
+		"set":     {[]ConnOption{WithWireObserverBufferLimit(100_000)}, 100_000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			log := &wireLog{}
+			c, _ := newWireSendConn(t, append(tt.opts, WithWireObserver(log.observe))...)
+
+			require.Zero(t, send(t, c, log, tt.limit+1), "a frame over the limit is not kept")
+			require.Equal(t, tt.limit, send(t, c, log, tt.limit), "a frame of the limit is kept")
+
+			kept := &c.cur.Load().wireScratch[0]
+			require.Equal(t, tt.limit, send(t, c, log, tt.limit+1), "the kept buffer stays as it is")
+			require.Equal(t, tt.limit, send(t, c, log, tt.limit-1))
+			require.Same(t, kept, &c.cur.Load().wireScratch[0], "a smaller frame reuses the kept buffer")
+		})
+	}
+
+	t.Run("0 keeps none", func(t *testing.T) {
+		log := &wireLog{}
+		c, _ := newWireSendConn(t, WithWireObserver(log.observe), WithWireObserverBufferLimit(0))
+
+		require.Zero(t, send(t, c, log, 100_000))
+	})
 }
 
 // Both write sites open the transport's report scope for the writing epoch's socket before the write,
