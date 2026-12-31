@@ -261,7 +261,7 @@ func TestQueues_LikeThePlainOne(t *testing.T) {
 	}
 }
 
-// Messages take no more memory than queueSize counts for them, small ones neither.
+// Messages take no more memory than queueSize counts for them, small ones neither, and once they are gone they take none.
 func TestQueues_Memory(t *testing.T) { // not parallel, because it measures the heap
 	const count = 50_000
 
@@ -288,6 +288,15 @@ func TestQueues_Memory(t *testing.T) { // not parallel, because it measures the 
 		t.Logf("body of %d bytes: %d bytes of heap for each message, counted as %d", size, used/count, q.bytes/count)
 		require.LessOrEqual(t, used, q.bytes)
 		require.Equal(t, count, q.len()) // which also keeps them alive until here
+
+		client := &leg{}
+		for m := q.give(client); m != nil; m = q.give(client) {
+			q.given(m, nil)
+			require.True(t, q.answered(client, m.DataMessage))
+		}
+
+		require.Less(t, liveHeap()-before, int64(100_000))
+		require.Zero(t, q.len()) // which keeps the empty queue alive until here
 	}
 }
 
