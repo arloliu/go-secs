@@ -684,6 +684,7 @@ equipment:                       # the leg to the equipment
 maxClientAway: 40s
 resendUnanswered: true
 queueSize: 32MiB                 # per target, both directions together
+frameBufferLimit: 512KiB         # largest buffer a leg keeps for the messages it sends
 
 memory:
   guard: true

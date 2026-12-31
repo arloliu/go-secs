@@ -41,6 +41,7 @@ func TestDefaultConfig(t *testing.T) {
 		MaxClientAway:    40 * time.Second,
 		ResendUnanswered: true,
 		QueueSize:        32 << 20,
+		FrameBufferLimit: 512 << 10,
 		Memory:           MemoryConfig{Guard: true, CheckInterval: 100 * time.Millisecond, SafetyMargin: 0.2, MinQueueSize: 1 << 20},
 	}
 	require.Equal(t, want, DefaultConfig())
@@ -125,6 +126,7 @@ equipment:
 maxClientAway: 1m30s
 resendUnanswered: false
 queueSize: 17MiB
+frameBufferLimit: 0
 memory:
   guard: false
   checkInterval: 16ms
@@ -204,6 +206,7 @@ func TestNew_Config(t *testing.T) {
 		"threshold of 0":        func(c *Config) { c.Client.Linktest.FailThreshold = 0 },
 		"margin of 1":           func(c *Config) { c.Memory.SafetyMargin = 1 },
 		"queue below a message": func(c *Config) { c.QueueSize = 16 << 20 },
+		"negative limit":        func(c *Config) { c.FrameBufferLimit = -1 },
 		"zero value":            func(c *Config) { *c = Config{} },
 	} {
 		cfg := testConfig()
