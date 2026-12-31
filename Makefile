@@ -39,7 +39,7 @@ GO_TEST_P      ?= $(shell nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/
 
 # go list stays within the root module and skips hidden directories.
 # GOWORK=off keeps these variables on the root module when a developer has a
-# local go.work for the nested tracepack module: `go list -m` would otherwise
+# local go.work for the nested modules: `go list -m` would otherwise
 # print every workspace module.
 TEST_DIRS      := $(sort $(patsubst $(CURDIR),./,$(patsubst $(CURDIR)/%,./%/,$(shell GOWORK=off go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.Dir}}{{end}}' ./...))))
 # Only root-module tags (vX.Y.Z); `git describe --tags` alone would return a
@@ -143,9 +143,9 @@ TRACEPACK_DIR         := tracepack
 TRACEPACK_MODULE_PATH := $(shell cd $(TRACEPACK_DIR) && GOWORK=off go list -m 2>/dev/null)
 TRACEPACK_LATEST_TAG  := $(shell git describe --tags --abbrev=0 --match 'tracepack/v[0-9]*' 2>/dev/null)
 
-work: ## Create the local go.work for root + tracepack development (gitignored)
-	@printf "go work init . ./$(TRACEPACK_DIR)...\n"
-	@go work init . ./$(TRACEPACK_DIR)
+work: ## Create the local go.work for root + tracepack + hsmsproxy development (gitignored)
+	@printf "go work init . ./$(TRACEPACK_DIR) ./$(HSMSPROXY_DIR)...\n"
+	@go work init . ./$(TRACEPACK_DIR) ./$(HSMSPROXY_DIR)
 
 lint-tracepack: ## Run the pinned linter against tracepack/ (root .golangci.yaml)
 	@printf "Run tracepack linter...\n"
@@ -183,6 +183,34 @@ fuzz-tracepack: ## Run every Fuzz* target under tracepack/ for FUZZ_TIME (defaul
 update-pkg-cache-tracepack: ## Prime the Go module proxy with the latest tracepack/vX.Y.Z tag
 	@printf "Priming module proxy cache for $(TRACEPACK_MODULE_PATH)@$(TRACEPACK_LATEST_TAG:tracepack/%=%)...\n"
 	@curl -s https://proxy.golang.org/$(TRACEPACK_MODULE_PATH)/@v/$(TRACEPACK_LATEST_TAG:tracepack/%=%).info > /dev/null
+
+##@ hsmsproxy (nested module)
+
+# hsmsproxy/ is the nested module github.com/arloliu/go-secs/hsmsproxy, with
+# tags hsmsproxy/vX.Y.Z. Like tracepack/ it is out of reach of the root targets,
+# uses the go.work of `make work` for local development, and has a *-consumer
+# target that must pass before any hsmsproxy/ tag.
+HSMSPROXY_DIR         := hsmsproxy
+HSMSPROXY_MODULE_PATH := $(shell cd $(HSMSPROXY_DIR) && GOWORK=off go list -m 2>/dev/null)
+HSMSPROXY_LATEST_TAG  := $(shell git describe --tags --abbrev=0 --match 'hsmsproxy/v[0-9]*' 2>/dev/null)
+
+lint-hsmsproxy: ## Run the pinned linter against hsmsproxy/ (root .golangci.yaml)
+	@printf "Run hsmsproxy linter...\n"
+	@cd $(HSMSPROXY_DIR) && $(GOLANGCI) run --config ../.golangci.yaml ./...
+
+test-hsmsproxy: ## Run hsmsproxy's tests with -race
+	@printf "Run hsmsproxy tests...\n"
+	@cd $(HSMSPROXY_DIR) && CGO_ENABLED=1 go test ./... -timeout=$(TEST_TIMEOUT) $(VERBOSE_TAG) -race
+
+check-hsmsproxy-consumer: ## Consumer view of hsmsproxy/: GOWORK=off, tidy go.mod, build, -race tests (pre-tag gate)
+	@printf "Check hsmsproxy as a consumer (GOWORK=off)...\n"
+	@cd $(HSMSPROXY_DIR) && GOWORK=off go mod tidy -diff
+	@cd $(HSMSPROXY_DIR) && GOWORK=off go build ./...
+	@cd $(HSMSPROXY_DIR) && GOWORK=off CGO_ENABLED=1 go test ./... -timeout=$(TEST_TIMEOUT) $(VERBOSE_TAG) -race
+
+update-pkg-cache-hsmsproxy: ## Prime the Go module proxy with the latest hsmsproxy/vX.Y.Z tag
+	@printf "Priming module proxy cache for $(HSMSPROXY_MODULE_PATH)@$(HSMSPROXY_LATEST_TAG:hsmsproxy/%=%)...\n"
+	@curl -s https://proxy.golang.org/$(HSMSPROXY_MODULE_PATH)/@v/$(HSMSPROXY_LATEST_TAG:hsmsproxy/%=%).info > /dev/null
 
 ##@ Tests
 
@@ -303,11 +331,12 @@ update-pkg-cache: ## Prime the Go module proxy (and transitively pkg.go.dev) wit
 
 ##@ Composite
 
-ci: check docs-check test test-gemgen test-gemgen-integration lint-gemgen lint-tracepack test-tracepack ## Single entry point for CI (lint + vet + docs check + -short tests + gemgen and tracepack module gates)
+ci: check docs-check test test-gemgen test-gemgen-integration lint-gemgen lint-tracepack test-tracepack lint-hsmsproxy test-hsmsproxy ## Single entry point for CI (lint + vet + docs check + -short tests + the gates of the nested modules)
 
 .PHONY: help lint fmt vet check docs-check \
         lint-gem-generated lint-gemgen test-gemgen test-gemgen-integration \
         work lint-tracepack test-tracepack test-tracepack-386 check-tracepack-consumer corpus-tracepack fuzz-tracepack update-pkg-cache-tracepack \
+        lint-hsmsproxy test-hsmsproxy check-hsmsproxy-consumer update-pkg-cache-hsmsproxy \
         clean clean-coverage build-tests test test-all bench \
         stress-test stress-quick fuzz-test \
         coverage coverage-report \

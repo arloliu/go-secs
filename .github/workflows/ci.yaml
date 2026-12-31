@@ -48,8 +48,8 @@ jobs:
 
   # tracepack/ is a nested module (github.com/arloliu/go-secs/tracepack) that the
   # root jobs never reach. Three legs:
-  #  - workspace: a local go.work joins root and tracepack, so one PR may change
-  #    both; this leg blocks PRs.
+  #  - workspace: a local go.work joins root and the nested modules, so one PR may
+  #    change both; this leg blocks PRs.
   #  - consumer: GOWORK=off, exactly what `go get` of the published module sees;
   #    advisory on PRs (a tracepack change that needs an unreleased go-secs
   #    change fails here until that commit is on main), blocking on push to main,
@@ -102,3 +102,44 @@ jobs:
     - name: 386 leg (GOWORK=off, GOARCH=386 vet and tests)
       if: matrix.leg == '386'
       run: make test-tracepack-386
+
+  # hsmsproxy/ is a nested module (github.com/arloliu/go-secs/hsmsproxy) with the
+  # same workspace and consumer legs as tracepack/, for the same reasons.
+  hsmsproxy:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [workspace, consumer]
+    continue-on-error: ${{ matrix.leg == 'consumer' && github.event_name == 'pull_request' }}
+    env:
+      GOTOOLCHAIN: local
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Setup Go and golangci-lint from mise.toml
+      if: matrix.leg == 'workspace'
+      uses: jdx/mise-action@v4
+    - name: Read the Go release from hsmsproxy/go.mod
+      if: matrix.leg != 'workspace'
+      id: gomod
+      run: echo "minor=$(sed -nE 's/^go ([0-9]+\.[0-9]+).*/\1/p' hsmsproxy/go.mod)" >> "$GITHUB_OUTPUT"
+    - name: Setup Go ${{ steps.gomod.outputs.minor }} (latest patch)
+      if: matrix.leg != 'workspace'
+      uses: actions/setup-go@v7
+      with:
+        go-version: ${{ steps.gomod.outputs.minor }}
+        check-latest: true
+        cache-dependency-path: hsmsproxy/go.sum
+    - name: Display Go version
+      run: go version
+
+    - name: Workspace leg (lint + -race tests under go.work)
+      if: matrix.leg == 'workspace'
+      run: |
+        make work
+        make lint-hsmsproxy test-hsmsproxy
+
+    - name: Consumer leg (GOWORK=off, tidy, build, -race tests)
+      if: matrix.leg == 'consumer'
+      run: make check-hsmsproxy-consumer
