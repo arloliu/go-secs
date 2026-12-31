@@ -131,7 +131,7 @@ because a new Select right after it can hide the state change from the state han
 
 | Status | Reason |
 |---|---|
-| 400 | not HTTP (plain HSMS included), no valid target, an unknown or invalid setting, a `CONNECT` with a body |
+| 400 | not HTTP/1.1 (plain HSMS included), no valid target, an unknown or invalid setting, a `CONNECT` with a body |
 | 403 | the target is outside `allowedTargets` |
 | 405 | another method than `CONNECT` |
 | 409 | another client is live on this target, or a newer client took the waiting place |
@@ -719,7 +719,7 @@ These stop the start with an error:
 - `allowedTargets` missing, or an entry of `allowedTargets` that is not a network;
 - a duration that is not positive, except `equipment.linktest.interval`, where 0 turns the linktest off;
 - a threshold below 1, a safety margin that is not at least 0 and below 1, or a `queueSize` below the largest frame, `hsms.MaxMessageSize` plus its 4 length bytes;
-- an unknown key.
+- an unknown key, or a second YAML document in the file.
   fuda ignores those, so the proxy decodes the file once more with `KnownFields` of `yaml.v3`.
 
 The durations are `time.Duration`: `fuda.Duration` in v1.7.1 rejects a default such as `5s` and reads a bare `7` as 7 nanoseconds.
@@ -739,6 +739,7 @@ If the proxy ended the leg, the cause is its own reason:
 a `Deselect.req`, the queue limit, short memory, the equipment leg has ended, the client stayed away, the client left before its leg was opened, or a stop.
 `SocketClosed` is of no use then: it says only that the close was local, or what the peer did meanwhile, and it can come after `Close` has returned.
 If go-secs ended the leg, the cause and the error are those of `SocketClosed`, which then comes before `Close` returns.
+Only after a `Close` that ran into `closeTimeout` it can be missing, and the line says `Unknown`; a warning about the timeout comes before it.
 
 There is no metrics or status endpoint in the first version:
 because of principle 4, the client's own connection metric still shows whether the equipment is reachable.

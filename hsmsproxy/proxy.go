@@ -87,7 +87,8 @@ func New(cfg Config, log *slog.Logger) (*Proxy, error) {
 		links:    make(map[string]*link),
 	}
 	p.server = &http.Server{
-		Handler: http.HandlerFunc(p.handle),
+		Handler:                      http.HandlerFunc(p.handle),
+		DisableGeneralOptionsHandler: true, // it would answer an "OPTIONS *" past handle
 		// It counts until the request has been read.
 		// net/http lifts it while a request without a body waits for its answer, so a client may wait longer than this for its equipment.
 		ReadTimeout:    cfg.RequestTimeout,
@@ -183,6 +184,8 @@ func (p *Proxy) begin() bool {
 // handle serves one request.
 // The goroutine of a client that gets in goes on as the worker of its leg.
 func (p *Proxy) handle(w http.ResponseWriter, r *http.Request) {
+	p.at(atRequest, nil, nil)
+
 	if !p.begin() {
 		p.refuse(w, r, refusal{http.StatusServiceUnavailable, endedByStop})
 
@@ -240,6 +243,11 @@ func (p *Proxy) request(r *http.Request) (string, settings, *refusal) {
 		return "", settings{}, &refusal{http.StatusMethodNotAllowed, "this is an HSMS proxy, which knows only CONNECT"}
 	}
 
+	// net/http ignores a chunked body in HTTP/1.0, so the check below would miss it.
+	if !r.ProtoAtLeast(1, 1) {
+		return "", settings{}, &refusal{http.StatusBadRequest, "a CONNECT has to be HTTP/1.1"}
+	}
+
 	// net/http does not watch the socket of a client whose body it has not read, so the proxy could not see it leave.
 	if r.ContentLength != 0 {
 		return "", settings{}, &refusal{http.StatusBadRequest, "a CONNECT has no body"}
@@ -260,6 +268,7 @@ func (p *Proxy) request(r *http.Request) (string, settings, *refusal) {
 
 // refuse answers a client that does not get in, and has its socket closed.
 func (p *Proxy) refuse(w http.ResponseWriter, r *http.Request, no refusal) {
+	p.at(atRefuse, nil, nil)
 	p.log.Warn("client refused", "client", r.RemoteAddr, "target", r.RequestURI, "status", no.status, "reason", no.reason)
 
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(p.cfg.RequestTimeout))
@@ -314,6 +323,8 @@ func (p *Proxy) admit(target string, c *caller) *link {
 
 // sweep forgets a link that nothing uses any more.
 func (p *Proxy) sweep(l *link) {
+	p.at(atSweep, nil, nil)
+
 	p.mu.Lock()
 	defer p.mu.Unlock()
 

@@ -257,11 +257,6 @@ func TestClientSettings(t *testing.T) {
 func TestClientRefused(t *testing.T) {
 	t.Parallel()
 
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	closedPort := free.Addr().String()
-	require.NoError(t, free.Close())
-
 	equipment := testpeer.Equipment(t, testpeer.Options{})
 	refusing := testpeer.RawEquipment(t, func(r *testpeer.Raw, f testpeer.Frame) bool {
 		if f.SType() != testpeer.SelectReq {
@@ -288,7 +283,7 @@ func TestClientRefused(t *testing.T) {
 	}{
 		{"outside allowedTargets", "127.0.0.2:5000", "403 Forbidden", "outside allowedTargets"},
 		{"another client is live", equipment.Addr, "409 Conflict", "another client is connected"},
-		{"equipment is off", closedPort, "502 Bad Gateway", "refused"},
+		{"equipment is off", "127.0.0.1:1", "502 Bad Gateway", "refused"},
 		{"equipment refuses the Select", refusing, "502 Bad Gateway", "the equipment did not accept the Select"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -414,6 +409,7 @@ func TestProxy_Embedded(t *testing.T) {
 
 	start(t, newConfig(), firstAddr)
 	one.AwaitUp(t, 2)
+	equipments[0].AwaitUp(t, 2)
 	require.NoError(t, <-equipments[0].AsyncEvent(true, "after the restart"))
 	require.NoError(t, <-equipments[1].AsyncEvent(true, "all the time"))
 	assert.Zero(t, other.Downs())

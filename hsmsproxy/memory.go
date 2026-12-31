@@ -54,22 +54,35 @@ func exhausted(ctx context.Context, guard memoryGuard) bool {
 // shed ends the equipment leg with the most queued bytes.
 // It leaves alone those below MinQueueSize, because that would free nothing worth a disconnect.
 func (p *Proxy) shed() {
+	var (
+		longest *leg
+		most    int64
+	)
+
+	least := max(p.cfg.Memory.MinQueueSize.Int64(), 1)
+
 	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	var longest *leg
-
-	most := max(p.cfg.Memory.MinQueueSize.Int(), 1) - 1
-
 	for _, l := range p.links {
 		l.mu.Lock()
-		if e := l.equipment; e != nil && !e.ended && e.bytes > most {
+		if e := l.equipment; e != nil && !e.ended && e.bytes >= least && e.bytes > most {
 			longest, most = e, e.bytes
 		}
 		l.mu.Unlock()
 	}
+	p.mu.Unlock()
 
-	if longest != nil {
-		longest.end(endedByMemory)
+	if longest == nil {
+		return
+	}
+
+	p.at(atShed, nil, nil)
+
+	l := longest.link
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if longest.bytes >= least { // the client may have emptied it since
+		l.end(longest, endedByMemory)
 	}
 }

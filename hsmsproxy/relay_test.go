@@ -440,6 +440,7 @@ func TestEquipment_StopsReading(t *testing.T) {
 	h := newHarness(t, func(cfg *Config) {
 		cfg.Equipment.WriteTimeout = writeTimeout
 		cfg.QueueSize = 100 << 20
+		cfg.Client.Linktest.Interval = time.Hour // the client below expects answers only
 	})
 	client, _ := h.pair(equipment)
 
@@ -464,7 +465,8 @@ func TestEquipment_StopsReading(t *testing.T) {
 	require.GreaterOrEqual(t, time.Since(start), writeTimeout)
 	require.Greater(t, answered, 10)
 	ended := h.log.Await(t, 1, "leg ended", "leg", "equipment")
-	require.Contains(t, ended[0]["cause"], "a write failed")
+	require.Contains(t, ended[0]["cause"], "IOError")
+	require.Contains(t, ended[0]["cause"], "write")
 }
 
 // A client that stops reading must not stop the equipment's linktests, and only the client's link ends.
@@ -538,7 +540,8 @@ func TestClient_VanishesWithoutAClose(t *testing.T) {
 	ended := h.log.Lines("leg ended", "leg", "client")
 	require.Len(t, ended, 1)
 	require.Contains(t, ended[0]["cause"], "linktest")
-	require.InDelta(t, sent, ended[0]["sent_again"], 1) // the last one may have come after the end of the leg
+	require.Positive(t, ended[0]["sent_again"])
+	require.LessOrEqual(t, ended[0]["sent_again"], float64(sent)) // the last ones may have come after the end of the leg
 }
 
 // HSMS-SS has no Deselect, so any ends the leg, also when a new Select right behind it would hide it, or when it is malformed.
@@ -665,7 +668,7 @@ func TestQueueSize(t *testing.T) {
 	queued := func(target string, want int) {
 		h.eventually("bytes in the queues", func() bool {
 			n := 0
-			h.read(target, func(l *link) { n = l.equipment.bytes })
+			h.read(target, func(l *link) { n = int(l.equipment.bytes) })
 
 			return n == want
 		})
@@ -845,35 +848,53 @@ func TestTargets_AreIndependent(t *testing.T) {
 	h.enter(good.addr, 2).await(t, 2)
 }
 
+// A client that comes while the connection to the equipment is still closing waits; the next one is made only then.
+func TestEquipment_OneConnectionAtATime(t *testing.T) {
+	t.Parallel()
+
+	equipment := newScripted(t, nil)
+	h := newHarness(t)
+	h.pair(equipment)
+	held := h.hold(atClosing, false)
+	h.endLeg(equipment.addr, false)
+	held.wait()
+	next := testpeer.Connect(t, h.addr, equipment.addr)
+	require.Never(t, func() bool { return len(equipment.conns) > 1 }, 100*time.Millisecond, 5*time.Millisecond, "a second connection")
+	held.open()
+	status, reason := next.Answer(t)
+	require.Equal(t, http.StatusOK, status, reason)
+	require.Len(t, equipment.conns, 2)
+}
+
 // Clients race for a target whose link lives only moments without one.
 // The equipment must never see two connections at once, and nothing may be left in the end.
 func TestLinks_MadeAndForgotten(t *testing.T) {
 	t.Parallel()
 
 	var (
-		mu      sync.Mutex
-		former  *testpeer.Raw
+		former  *leg
 		overlap int
 	)
 
-	equipment := testpeer.RawEquipment(t, func(r *testpeer.Raw, f testpeer.Frame) bool {
-		if f.SType() == testpeer.SelectReq {
-			mu.Lock()
-			if former != nil && established(t, former.Conn) {
+	equipment := newScripted(t, answering).addr
+	h := newHarness(t, func(cfg *Config) { cfg.MaxClientAway = 2 * time.Millisecond })
+	h.onStart(func(g *leg) {
+		// Only the proxy's side can tell: the equipment hears of the close later if a packet is lost.
+		if g.equipment == nil {
+			if former != nil && former.socket.SetDeadline(time.Time{}) == nil {
 				overlap++
 			}
-			former = r
-			mu.Unlock()
+			former = g
 		}
-
-		return answering(r, f)
 	})
-	h := newHarness(t, func(cfg *Config) { cfg.MaxClientAway = 2 * time.Millisecond })
+
+	// The pauses are about as long as a link lives, so clients come before, at and after its end.
+	made := func() int { return len(h.log.Lines("leg ended", "leg", "equipment")) }
 
 	var wg sync.WaitGroup
 	for i := range uint32(4) {
 		wg.Go(func() {
-			for n := range uint32(100) {
+			for n, start := i, time.Now(); made() < 50 && time.Since(start) < testpeer.Timeout; n++ {
 				conn, err := net.Dial("tcp", h.addr)
 				if !assert.NoError(t, err) {
 					return
@@ -882,19 +903,20 @@ func TestLinks_MadeAndForgotten(t *testing.T) {
 				client := &testpeer.Raw{Conn: conn}
 				_, _ = fmt.Fprintf(client, "CONNECT %s HTTP/1.1\r\nHost: x\r\n\r\n", equipment)
 
-				if status, _, _ := client.ReadAnswer(); status == http.StatusOK && n%2 == i%2 {
+				if status, _, _ := client.ReadAnswer(); status == http.StatusOK && n%2 == 0 {
 					_ = client.Send(testpeer.NewFrame(testpeer.SelectReq, 1), request(n))
 					_, _ = client.Receive()
 				}
 				_ = client.Close()
+
+				<-time.After(time.Duration(rand.Int64N(int64(8 * time.Millisecond)))) //nolint:gosec // any numbers do
 			}
 		})
 	}
 	wg.Wait()
 
 	h.eventually("links forgotten", func() bool { return h.link(equipment) == nil })
-	mu.Lock()
-	defer mu.Unlock()
+	h.onStart(nil)
 	require.Zero(t, overlap, "a connection to the equipment was made while the former was open")
-	require.Greater(t, len(h.log.Lines("leg ended", "leg", "equipment")), 1)
+	require.GreaterOrEqual(t, made(), 50, "links made")
 }

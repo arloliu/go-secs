@@ -301,7 +301,7 @@ func (l *link) fromClient(g *leg, m *hsms.DataMessage) {
 // Dropping single messages instead would lose them without anyone noticing.
 // The mutex is held.
 func (l *link) limit(e *leg) {
-	if int64(e.bytes) > l.proxy.cfg.QueueSize.Int64() {
+	if e.bytes > l.proxy.cfg.QueueSize.Int64() {
 		l.end(e, endedByQueue)
 	}
 }
