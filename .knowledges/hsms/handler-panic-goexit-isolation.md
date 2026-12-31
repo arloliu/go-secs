@@ -12,10 +12,10 @@ sources:
   - {resource: hsms/handler_panic_test.go, digest: sha256:def868b2ecc8930c, revision: be7a75b}
   - {resource: hsms/endpoint.go, digest: sha256:8b0fd3f469ed0830, revision: a6723c0}
   - {resource: hsms/state.go, digest: sha256:f467c560ffea5807, revision: be7a75b}
-  - {resource: hsms/connection_config.go, digest: sha256:fe4de03d86aa7fba, revision: 88ad632}
+  - {resource: hsms/connection_config.go, digest: sha256:a094343eaa3fb047, revision: c7c8591}
   - {resource: hsms/session.go, digest: sha256:2496fbf0a3e18e86, revision: d059562}
   - {resource: hsms/supervisor.go, digest: sha256:0aee8419bec120fc, revision: 53924b5}
-  - {resource: hsms/connection_send.go, digest: sha256:1669584609dc9c19, revision: 53924b5}
+  - {resource: hsms/connection_send.go, digest: sha256:0adb80958909685f, revision: c7c8591}
   - {resource: hsms/connection_lifecycle.go, digest: sha256:4969581282017392, revision: 53924b5}
   - {resource: hsms/connection_runtime.go, digest: sha256:7a7016e50475a610, revision: a28bca8}
   - {resource: hsmsss/transport_recv.go, digest: sha256:f8d35637783f58a6, revision: be7a75b}

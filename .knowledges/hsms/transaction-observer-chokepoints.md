@@ -8,9 +8,9 @@ generated: {by: "claude/opus-5.5", at: 2026-10-24T01:00:00Z}
 verified:
   - {by: "openai/gpt-6-astra", at: 2026-10-23T19:40:56Z}
 sources:
-  - {resource: hsms/connection_send.go, digest: sha256:1669584609dc9c19, revision: 53924b5}
+  - {resource: hsms/connection_send.go, digest: sha256:0adb80958909685f, revision: c7c8591}
   - {resource: hsms/transaction_observer.go, digest: sha256:6ba390eb2ebc682a, revision: 88ad632}
-  - {resource: hsms/connection_config.go, digest: sha256:fe4de03d86aa7fba, revision: 88ad632}
+  - {resource: hsms/connection_config.go, digest: sha256:a094343eaa3fb047, revision: c7c8591}
   - {resource: hsms/session.go, digest: sha256:2496fbf0a3e18e86, revision: d059562}
   - {resource: hsms/connection_lifecycle.go, digest: sha256:4969581282017392, revision: 53924b5}
   - {resource: hsmsss/transaction_observer_test.go, digest: sha256:e9bfa958683a3882, revision: d059562}

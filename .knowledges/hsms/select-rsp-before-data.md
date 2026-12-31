@@ -8,7 +8,7 @@ generated: {by: "claude/opus-5.6", at: 2026-12-30T13:00:00Z}
 sources:
   - {resource: hsms/supervisor.go, digest: sha256:0aee8419bec120fc, revision: 53924b5}
   - {resource: hsms/owed_controls.go, digest: sha256:d62ff1564b36a1a4, revision: a28bca8}
-  - {resource: hsms/connection_send.go, digest: sha256:1669584609dc9c19, revision: 53924b5}
+  - {resource: hsms/connection_send.go, digest: sha256:0adb80958909685f, revision: c7c8591}
   - {resource: hsms/connection_runtime.go, digest: sha256:7a7016e50475a610, revision: a28bca8}
   - {resource: hsms/epoch.go, digest: sha256:8632e47068355edd, revision: 53924b5}
   - {resource: hsmsss/transport_control.go, digest: sha256:45d39fdb07d65eff, revision: a28bca8}
