@@ -243,8 +243,8 @@ func (p *Proxy) request(r *http.Request) (string, settings, *refusal) {
 		return "", settings{}, &refusal{http.StatusMethodNotAllowed, "this is an HSMS proxy, which knows only CONNECT"}
 	}
 
-	// net/http ignores a chunked body in HTTP/1.0, so the check below would miss it.
-	if !r.ProtoAtLeast(1, 1) {
+	// net/http takes any HTTP/1.x, and ignores a chunked body in HTTP/1.0, which the check below would miss.
+	if r.Proto != "HTTP/1.1" {
 		return "", settings{}, &refusal{http.StatusBadRequest, "a CONNECT has to be HTTP/1.1"}
 	}
 

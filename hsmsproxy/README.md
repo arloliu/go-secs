@@ -59,7 +59,7 @@ Hsms-Max-Client-Away: 1m
 
 The `200` comes when the equipment is connected and has accepted the Select,
 so the connect timeout of the client should be longer than `equipment.connectTimeout` plus `equipment.t6`.
-Any other status is a refusal, with the reason in one line:
+Any other status is a refusal, with the reason in one line (except in the answer to a `HEAD`, which has no body):
 
 | Status | Reason |
 |---|---|
@@ -169,7 +169,7 @@ Number them with `hsms.GenerateMsgSystemBytes`.
 ### Memory
 
 Each equipment can use up to `queueSize`, so many absent clients together can need more memory than the container has.
-The memory guard then ends the equipment connection with the longest queue, with an error in the log, rather than let the container be killed.
+The memory guard then ends the equipment connection whose queue it measured as the longest, with an error in the log, rather than let the container be killed.
 It makes that less likely and does not rule it out: size the container for the number of equipments.
 If the limit cannot be read from inside the container, set it in the environment variable `OOMORI_MEMORY_LIMIT`.
 
