@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.9.0-rc1] - 2026-12-31
+
+Release candidate for v2.9.0, for testing `hsmsss.WithProxy` before the final release.
+The public API only gains additions.
+
 ### Added
 
 - `hsmsss.WithProxy` connects an active connection to its equipment through an HSMS proxy,
@@ -2134,6 +2139,7 @@ release's fuzz work were closed out.
   Deselect.req / Deselect.rsp / Separate.req are now honoured end-to-end
   and take the session through the documented state transitions.
 
+[2.9.0-rc1]: https://github.com/arloliu/go-secs/releases/tag/v2.9.0-rc1
 [2.8.0]: https://github.com/arloliu/go-secs/releases/tag/v2.8.0
 [2.7.0]: https://github.com/arloliu/go-secs/releases/tag/v2.7.0
 [2.6.0]: https://github.com/arloliu/go-secs/releases/tag/v2.6.0
