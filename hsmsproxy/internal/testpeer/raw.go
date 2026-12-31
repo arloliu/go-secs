@@ -61,6 +61,9 @@ func (f Frame) Is(stream, function byte) bool {
 	return f.SType() == Data && f[2]&0x7f == stream && f[3] == function
 }
 
+// Asks reports whether the frame is a data message that asks for a reply.
+func (f Frame) Asks() bool { return f.SType() == Data && f[2]&0x80 != 0 }
+
 // Reply returns the frame that answers a data message with the given body.
 func (f Frame) Reply(body ...byte) Frame {
 	reply := append(bytes.Clone(f[:10]), body...)
@@ -232,29 +235,53 @@ func Connect(t testing.TB, proxy, target string, header ...string) *Raw {
 // It returns the status and the body, or 0 if the socket was closed without an answer.
 func (r *Raw) Answer(t testing.TB) (int, string) {
 	t.Helper()
-	require.NoError(t, r.SetReadDeadline(time.Now().Add(Timeout)))
+
+	status, reason, err := r.ReadAnswer()
+
+	var timeout net.Error
+	require.False(t, errors.As(err, &timeout) && timeout.Timeout(), "no answer")
+
+	return status, reason
+}
+
+// ReadAnswer is Answer for a goroutine that must not end the test.
+func (r *Raw) ReadAnswer() (int, string, error) {
+	if err := r.SetReadDeadline(time.Now().Add(Timeout)); err != nil {
+		return 0, "", err
+	}
 
 	var head []byte
 	for !bytes.HasSuffix(head, []byte("\r\n\r\n")) {
 		var b [1]byte
 		if _, err := r.Read(b[:]); err != nil {
-			var timeout net.Error
-			require.False(t, asTimeout(err, &timeout), "no answer")
-
-			return 0, ""
+			return 0, "", err
 		}
 
 		head = append(head, b[0])
 	}
 
 	if bytes.HasPrefix(head, []byte("HTTP/1.1 200 ")) {
-		return http.StatusOK, ""
+		return http.StatusOK, "", nil
 	}
 
-	rest, err := io.ReadAll(r)
-	require.NoError(t, err)
+	resp, err := http.ReadResponse(bufio.NewReader(io.MultiReader(bytes.NewReader(head), r)), nil)
+	if err != nil {
+		return 0, "", err
+	}
 
-	return parseAnswer(t, append(head, rest...))
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return 0, "", err
+	}
+
+	// The proxy closes the socket behind a refusal.
+	if _, err = io.Copy(io.Discard, r); err != nil {
+		return 0, "", err
+	}
+
+	return resp.StatusCode, string(body), nil
 }
 
 // Select sends a Select.req and waits for its response, which has to be the first frame.
@@ -270,18 +297,4 @@ func (r *Raw) Select(t testing.TB) {
 
 func asTimeout(err error, target *net.Error) bool {
 	return errors.As(err, target) && (*target).Timeout()
-}
-
-func parseAnswer(t testing.TB, answer []byte) (int, string) {
-	t.Helper()
-
-	resp, err := http.ReadResponse(bufio.NewReader(bytes.NewReader(answer)), nil)
-	require.NoError(t, err)
-
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
-
-	return resp.StatusCode, string(body)
 }

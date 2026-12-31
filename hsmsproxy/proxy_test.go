@@ -147,9 +147,9 @@ func TestClientSettings(t *testing.T) {
 		cfg := newConfig()
 		cfg.Equipment.Linktest.Interval = 0
 		cfg.Equipment.Linktest.FailThreshold = 100
-		cfg.MaxClientAway = 10 * time.Millisecond // the equipment is not dialed again once this client has gone
 		proxy, log := startProxy(t, cfg)
 
+		// Its long reconnect delay keeps the equipment from being dialed again.
 		client := testpeer.Client(t, proxy, target, hsmsss.ProxySettings{
 			T6:                    new(100 * time.Millisecond),
 			LinktestInterval:      new(100 * time.Millisecond),
@@ -194,6 +194,8 @@ func TestClientSettings(t *testing.T) {
 
 		client := testpeer.Client(t, proxy, equipment.Addr, hsmsss.ProxySettings{MaxClientAway: new(300 * time.Millisecond)}, testpeer.Options{})
 		client.AwaitUp(t, 1)
+		_, err := client.SendDataMessage(t.Context(), 1, 1, true, secs2.A("the proxy knows by now that the client is ready"))
+		require.NoError(t, err)
 
 		start := time.Now()
 		require.NoError(t, client.Close())
@@ -345,4 +347,122 @@ func TestManyTargets(t *testing.T) {
 
 	wg.Wait()
 	assert.Len(t, log.Lines("leg up", "leg", "equipment"), targets)
+}
+
+// A client that waits while the proxy stops learns that from the error of its Open.
+func TestClientRefused_ProxyStops(t *testing.T) {
+	t.Parallel()
+
+	selected := make(chan struct{}, 10)
+	target := testpeer.RawEquipment(t, func(_ *testpeer.Raw, f testpeer.Frame) bool {
+		if f.SType() == testpeer.SelectReq {
+			selected <- struct{}{}
+		}
+
+		return f.SType() == testpeer.SelectReq // no answer
+	})
+	p, addr := start(t, newConfig(), "127.0.0.1:0")
+
+	opened := make(chan error, 1)
+	go func() {
+		_, err := testpeer.ConnectClient(t, addr, target, hsmsss.ProxySettings{}, testpeer.Options{})
+		opened <- err
+	}()
+
+	<-selected
+	require.NoError(t, p.Close())
+	require.Error(t, <-opened) // the stop closes the sockets, so the answer may not get there
+}
+
+// start runs a proxy at addr and returns it with its real address.
+func start(t *testing.T, cfg hsmsproxy.Config, addr string) (*hsmsproxy.Proxy, string) {
+	t.Helper()
+
+	p, err := hsmsproxy.New(cfg, (&testpeer.Log{}).Logger())
+	require.NoError(t, err)
+
+	ln, err := net.Listen("tcp", addr)
+	require.NoError(t, err)
+
+	served := make(chan error, 1)
+	go func() { served <- p.Serve(ln) }()
+
+	t.Cleanup(func() {
+		assert.NoError(t, p.Close())
+		assert.NoError(t, <-served)
+	})
+
+	return p, ln.Addr().String()
+}
+
+// A test of a client program can run several proxies, and restart one on its port while the client goes on.
+func TestProxy_Embedded(t *testing.T) {
+	t.Parallel()
+
+	first, firstAddr := start(t, newConfig(), "127.0.0.1:0")
+	_, secondAddr := start(t, newConfig(), "127.0.0.1:0")
+
+	equipments := []*testpeer.Endpoint{testpeer.Equipment(t, testpeer.Options{}), testpeer.Equipment(t, testpeer.Options{})}
+	one := testpeer.Client(t, firstAddr, equipments[0].Addr, hsmsss.ProxySettings{}, testpeer.Options{})
+	other := testpeer.Client(t, secondAddr, equipments[1].Addr, hsmsss.ProxySettings{}, testpeer.Options{})
+	one.AwaitUp(t, 1)
+	other.AwaitUp(t, 1)
+
+	require.NoError(t, first.Close())
+	one.AwaitDown(t, 1)
+	equipments[0].AwaitDown(t, 1)
+
+	start(t, newConfig(), firstAddr)
+	one.AwaitUp(t, 2)
+	require.NoError(t, <-equipments[0].AsyncEvent(true, "after the restart"))
+	require.NoError(t, <-equipments[1].AsyncEvent(true, "all the time"))
+	assert.Zero(t, other.Downs())
+	assert.Zero(t, equipments[1].Downs())
+}
+
+func TestProxy_Close(t *testing.T) {
+	t.Parallel()
+
+	t.Run("without a Serve, and twice", func(t *testing.T) {
+		t.Parallel()
+
+		p, err := hsmsproxy.New(newConfig(), nil)
+		require.NoError(t, err)
+		require.NoError(t, p.Close())
+		require.NoError(t, p.Close())
+	})
+
+	t.Run("before Serve", func(t *testing.T) {
+		t.Parallel()
+
+		p, err := hsmsproxy.New(newConfig(), nil)
+		require.NoError(t, err)
+		require.NoError(t, p.Close())
+
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, err)
+		require.NoError(t, p.Serve(ln))
+		_, err = ln.Accept()
+		require.ErrorIs(t, err, net.ErrClosed, "Serve has to close its listener")
+	})
+
+	t.Run("from many goroutines", func(t *testing.T) {
+		t.Parallel()
+
+		p, addr := start(t, newConfig(), "127.0.0.1:0")
+		equipment := testpeer.Equipment(t, testpeer.Options{})
+		client := testpeer.Client(t, addr, equipment.Addr, hsmsss.ProxySettings{}, testpeer.Options{})
+		client.AwaitUp(t, 1)
+
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Go(func() {
+				assert.NoError(t, p.Close())
+				_, err := net.Dial("tcp", addr)
+				assert.Error(t, err, "Close returned before the proxy had stopped")
+			})
+		}
+		wg.Wait()
+		equipment.AwaitDown(t, 1)
+	})
 }
