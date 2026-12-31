@@ -52,6 +52,7 @@ func exhausted(ctx context.Context, guard memoryGuard) bool {
 }
 
 // shed ends the equipment leg with the most queued bytes.
+// It measures one queue after the other, so the one it ends may have become shorter than another meanwhile.
 // It leaves alone those below MinQueueSize, because that would free nothing worth a disconnect.
 func (p *Proxy) shed() {
 	var (

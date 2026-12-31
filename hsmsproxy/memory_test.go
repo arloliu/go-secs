@@ -3,6 +3,7 @@ package hsmsproxy
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -144,39 +145,53 @@ func TestMemory(t *testing.T) {
 	require.True(t, guard.closed)
 }
 
-// The queue that was chosen can empty before its leg is ended.
-func TestMemory_QueueEmptiesMeanwhile(t *testing.T) {
+// The queue that was chosen can become shorter before its leg is ended.
+// The leg stays only if the queue is then too short to matter.
+func TestMemory_QueueShrinksMeanwhile(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t, func(cfg *Config) {
-		cfg.Memory.CheckInterval = 5 * time.Millisecond
-		cfg.Memory.MinQueueSize = 1000
-	})
-	equipment := newScripted(t, nil)
-	client, peer := h.pair(equipment)
-	require.NoError(t, peer.Send(event(1, make([]byte, 1000)...)))
-	m := client.Next(t, testpeer.Data)
+	for left, ended := range []int{0, 1} {
+		t.Run(fmt.Sprintf("%d left", left), func(t *testing.T) {
+			t.Parallel()
 
-	held := h.hold(atShed, false)
-	guard := &fakeGuard{level: oomori.LevelCritical, reclaimed: oomori.Reclaimed{Collected: true}}
-	h.watch(guard)
-	held.wait()
-	require.NoError(t, client.Send(m.Reply()))
-	receive(t, equipment.data, "reply")
-	h.eventually("queue empty", func() bool {
-		n := 0
-		h.read(equipment.addr, func(l *link) { n = l.equipment.len() })
+			h := newHarness(t, func(cfg *Config) {
+				cfg.Memory.CheckInterval = 5 * time.Millisecond
+				cfg.Memory.MinQueueSize = 1000
+			})
+			equipment := newScripted(t, nil)
+			client, peer := h.pair(equipment)
+			require.NoError(t, peer.Send(event(1, make([]byte, 1000)...), event(2, make([]byte, 1000)...)))
+			messages := []testpeer.Frame{client.Next(t, testpeer.Data), client.Next(t, testpeer.Data)}
 
-		return n == 0
-	})
-	held.open()
-	h.eventually("another check", func() bool {
-		guard.mu.Lock()
-		defer guard.mu.Unlock()
+			held := h.hold(atShed, false)
+			guard := &fakeGuard{level: oomori.LevelCritical, reclaimed: oomori.Reclaimed{Collected: true}}
+			h.watch(guard)
+			held.wait()
+			guard.mu.Lock()
+			guard.level = oomori.LevelNormal // so the held check alone decides
+			checks := guard.levels
+			guard.mu.Unlock()
 
-		return guard.reclaims >= 3
-	})
-	require.Empty(t, h.log.Lines("leg ended"))
+			for _, m := range messages[left:] {
+				require.NoError(t, client.Send(m.Reply()))
+				receive(t, equipment.data, "reply")
+			}
+			h.eventually("queue shorter", func() bool {
+				n := 0
+				h.read(equipment.addr, func(l *link) { n = l.equipment.len() })
+
+				return n == left
+			})
+			held.open()
+			h.eventually("another check", func() bool {
+				guard.mu.Lock()
+				defer guard.mu.Unlock()
+
+				return guard.levels > checks
+			})
+			require.Len(t, h.log.Lines("leg ended", "leg", "equipment", "cause", endedByMemory), ended)
+		})
+	}
 }
 
 // Sizes above 2 GiB count where an int has 32 bits too.

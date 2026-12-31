@@ -859,6 +859,11 @@ func TestEquipment_OneConnectionAtATime(t *testing.T) {
 	h.endLeg(equipment.addr, false)
 	held.wait()
 	next := testpeer.Connect(t, h.addr, equipment.addr)
+	h.eventually("client waits", func() (waits bool) {
+		h.read(equipment.addr, func(l *link) { waits = l.waiting != nil })
+
+		return waits
+	})
 	require.Never(t, func() bool { return len(equipment.conns) > 1 }, 100*time.Millisecond, 5*time.Millisecond, "a second connection")
 	held.open()
 	status, reason := next.Answer(t)

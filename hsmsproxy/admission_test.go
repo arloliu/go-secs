@@ -2,6 +2,7 @@ package hsmsproxy
 
 import (
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -37,6 +38,8 @@ func TestRequest_Refused(t *testing.T) {
 		{"OPTIONS for the server, and a CONNECT behind it", "OPTIONS * HTTP/1.1\r\nHost: x\r\n\r\n" + connect + "\r\n", 405, "only CONNECT"},
 		{"HTTP/1.0", "CONNECT " + equipment.addr + " HTTP/1.0\r\n\r\n", 400, "HTTP/1.1"},
 		{"HTTP/1.0 with a chunked body that never comes", "CONNECT " + equipment.addr + " HTTP/1.0\r\nTransfer-Encoding: chunked\r\n\r\n", 400, "HTTP/1.1"},
+		{"HTTP/1.2", "CONNECT " + equipment.addr + " HTTP/1.2\r\nHost: x\r\n\r\n", 400, "HTTP/1.1"},
+		{"HTTP/1.9", "CONNECT " + equipment.addr + " HTTP/1.9\r\nHost: x\r\n\r\n", 400, "HTTP/1.1"},
 		{"no port", "CONNECT 127.0.0.1 HTTP/1.1\r\nHost: x\r\n\r\n", 400, "not host:port"},
 		{"no host", "CONNECT :5000 HTTP/1.1\r\nHost: 127.0.0.1:5000\r\n\r\n", 400, "not host:port"},
 		{"port 0", "CONNECT 127.0.0.1:0 HTTP/1.1\r\nHost: x\r\n\r\n", 400, "no valid port"},
@@ -78,6 +81,21 @@ func TestRequest_Refused(t *testing.T) {
 	t.Cleanup(func() {
 		assert.Empty(t, equipment.conns, "a request reached the equipment")
 	})
+}
+
+// The answer to a HEAD has no body, so only the log has the reason.
+func TestRequest_Head(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	client := testpeer.Request(t, h.addr, "HEAD / HTTP/1.1\r\nHost: x\r\n\r\n")
+	require.NoError(t, client.SetReadDeadline(time.Now().Add(testpeer.Timeout)))
+	answer, err := io.ReadAll(client.Conn) // until the socket is closed
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(string(answer), "HTTP/1.1 405 "), "%s", answer)
+	require.Contains(t, string(answer), "\r\nAllow: CONNECT\r\n")
+	require.True(t, strings.HasSuffix(string(answer), "\r\n\r\n"), "%s", answer)
+	h.log.Await(t, 1, "client refused", "status", "405")
 }
 
 // Port scans and health checks connect and say nothing.
@@ -458,6 +476,7 @@ func TestRequest_HeldInARefusal(t *testing.T) {
 
 	stopped := make(chan error, 1)
 	go func() { stopped <- h.Close() }()
+	h.eventually("stop", h.stopping)
 	require.Never(t, func() bool { return len(stopped) > 0 }, 100*time.Millisecond, 10*time.Millisecond, "Close did not wait")
 	held.open()
 	require.NoError(t, receive(t, stopped, "end of the stop"))
@@ -500,6 +519,7 @@ func TestSweep_ComesLate(t *testing.T) {
 				if tt.stop {
 					stopped := make(chan error, 1)
 					go func() { stopped <- h.Close() }()
+					h.eventually("stop", h.stopping)
 					sweeps[0].open()
 					sweeps[1].open()
 					require.NoError(t, receive(t, stopped, "end of the stop"))
@@ -507,9 +527,10 @@ func TestSweep_ComesLate(t *testing.T) {
 					return
 				}
 
+				h.sweep(former) // what the two held ones do, but over when it returns
+				require.Same(t, present, h.link(equipment.addr), "a link in use was forgotten")
 				sweeps[0].open()
 				sweeps[1].open()
-				require.Never(t, func() bool { return h.link(equipment.addr) != present }, 50*time.Millisecond, 5*time.Millisecond, "a link in use was forgotten")
 			})
 		}
 	}

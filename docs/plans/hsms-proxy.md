@@ -127,7 +127,7 @@ because a new Select right after it can hide the state change from the state han
 - A client sends an HTTP `CONNECT` with the target, waits for the answer, and starts HSMS on the same socket after a `200`.
   This happens on every TCP connection, reconnects included.
 - Any other status refuses it, and the proxy closes the socket.
-  The body says why, in one line.
+  The body says why, in one line; only the answer to a `HEAD` has none, as HTTP wants it.
 
 | Status | Reason |
 |---|---|
@@ -282,7 +282,8 @@ One goroutine asks it every `memory.checkInterval`:
    the next check asks again.
 3. If the collection ran (`Collected`) and left no room (`Available` is 0 or less),
    the equipment leg with the most queued bytes ends, with an error in the log.
-   A leg with less than `memory.minQueueSize` never ends this way, because that would free nothing worth a disconnect.
+   The queues are measured one after the other, so the chosen one may have become shorter than another by the time its leg ends.
+   A leg with less than `memory.minQueueSize` at that time never ends this way, because that would free nothing worth a disconnect.
 
 - The check is not made per message.
   A refusal at that point would end whichever leg receives next, not the one that uses the memory.

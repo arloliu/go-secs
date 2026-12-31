@@ -159,6 +159,14 @@ func (h *harness) eventually(what string, ok func() bool) {
 	require.Eventually(h.t, ok, testpeer.Timeout, time.Millisecond, what)
 }
 
+// stopping reports whether Close has begun.
+func (h *harness) stopping() bool {
+	h.Proxy.mu.Lock()
+	defer h.Proxy.mu.Unlock()
+
+	return h.stopped
+}
+
 // link returns the link of target, or nil.
 func (h *harness) link(target string) *link {
 	h.Proxy.mu.Lock()
