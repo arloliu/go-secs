@@ -34,6 +34,37 @@ SIGTERM and SIGINT stop the proxy, with exit status 0.
 
 **Run it apart from the client**: not in the same process group, container or pod, or it restarts together with the client.
 
+### With systemd
+
+The proxy has a unit of its own:
+
+```ini
+[Unit]
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/local/bin/hsmsproxy -config /etc/hsmsproxy.yaml
+DynamicUser=yes
+Restart=always
+RestartSec=1
+MemoryMax=320M
+
+[Install]
+WantedBy=multi-user.target
+```
+
+The memory guard reads its limit from `MemoryMax`; [Memory](#memory) says how much to give.
+
+If each client has a network namespace of its own, run one proxy in each of them,
+with `NetworkNamespacePath=` in the unit and `listen: "127.0.0.1:7000"` in the file.
+The equipment then sees the address of the client, and nobody outside the namespace reaches the port.
+
+- The loopback interface of the namespace has to be up, and a firewall inside the namespace has to accept it.
+- Do not restart the unit that makes the namespace: systemd also restarts the units that require it, the proxy included.
+- To take an equipment away from the machine, stop the client first and the proxy after it.
+
 ## Connect a client
 
 With go-secs it is one option.
@@ -159,8 +190,14 @@ With `resendUnanswered: false` nothing arrives twice, but a message that was on 
 - No client answered it within `maxClientAway`, although at least one received it.
 - It was in a queue when the connection to the equipment ended.
 
+**A client that is away longer than `maxClientAway` costs the equipment its link.**
+Set it above the longest absence to expect, such as an upgrade that fails and is taken back,
+and see that `queueSize` is enough for it:
+50 events of 1 KB each second for four minutes take about 17 MB.
+
 **The equipment's T3 keeps running while the client is away.**
 A client that comes back later than that still gets the message, and answers it late.
+Equipment that reports each timeout with an S9F9 sends those to the client too, and they wait in the same queue.
 
 **System Bytes are not changed.**
 A client that numbers its requests from 1 after each start can meet a late reply to a request of its former run.
@@ -174,6 +211,8 @@ where a message counts as its body plus 400 bytes, about what the proxy needs to
 Many absent clients together can therefore need more memory than the container has.
 The memory guard then ends the equipment connection whose queue it measured as the longest, with an error in the log, rather than let the container be killed.
 It makes that less likely and does not rule it out: size the container for the number of equipments.
+Every queue can fill if the container has `queueSize` for each equipment, 64 MiB for the proxy itself,
+and a quarter on top for `safetyMargin`: 320 MiB for six equipments with the defaults.
 If the limit cannot be read from inside the container, set it in the environment variable `OOMORI_MEMORY_LIMIT`.
 
 Besides its queue, each equipment has two connections, and each of them can keep one buffer of up to `frameBufferLimit` as long as it lives.
