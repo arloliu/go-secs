@@ -17,7 +17,7 @@ Do not expose in public signatures or docs.
 
 Integration: `integration/` drives the real `hsmsss` and `secs1` connections over in-memory pipes against scripted peers.
 
-Also on disk: `tracepack/` and `tools/gemgen/` (nested modules; see `500-workflow.md`);
+Also on disk: `tracepack/`, `hsmsproxy/` and `tools/gemgen/` (nested modules; see `500-workflow.md`);
 `docs/secs1/` (SECS-I design notes) and `docs/specs/` (subject directories under `450-doc-lifecycle.md`).
 
 ## Architecture

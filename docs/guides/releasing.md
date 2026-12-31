@@ -1,17 +1,18 @@
 # Releasing
 
-This repository publishes two Go modules from `main`:
+This repository publishes three Go modules from `main`:
 
 | Module | Directory | Tags | GitHub release |
 |---|---|---|---|
 | `github.com/arloliu/go-secs/v2` | repository root | `vX.Y.Z` | marked Latest |
 | `github.com/arloliu/go-secs/tracepack` | `tracepack/` | `tracepack/vX.Y.Z` | `--latest=false` |
+| `github.com/arloliu/go-secs/hsmsproxy` | `hsmsproxy/` | `hsmsproxy/vX.Y.Z` | `--latest=false` |
 
-The two modules release independently.
-A released tracepack requires a released go-secs (v2.5.0 or later),
-so a go-secs change that tracepack needs is released in go-secs first.
+The modules release independently.
+A released tracepack requires a released go-secs (v2.5.0 or later), and a released hsmsproxy one that has `hsmsss.WithProxy`,
+so a go-secs change that one of them needs is released in go-secs first.
 
-Both flows share the same shape: PR, rebase-merge, reset local `main`, annotated tag, GitHub release, proxy warm-up.
+The flows share the same shape: PR, rebase-merge, reset local `main`, annotated tag, GitHub release, proxy warm-up.
 The repository allows rebase and squash merges only.
 Never add `Co-Authored-By` or other attribution trailers to commits or tag messages.
 
@@ -77,12 +78,19 @@ make update-pkg-cache-tracepack
 curl -s https://proxy.golang.org/github.com/arloliu/go-secs/tracepack/@v/vX.Y.Z.info
 ```
 
-## Local development across both modules
+## hsmsproxy (`hsmsproxy/vX.Y.Z`)
 
-`make work` creates a `go.work` joining the root and `tracepack/`.
+The rules and the steps are those of tracepack, with `hsmsproxy` in place of `tracepack` in each path, tag and make target:
+annotated tags on `main`, a released go-secs in `hsmsproxy/go.mod`, a green consumer leg, `gorelease` inside `hsmsproxy/`,
+a section in `hsmsproxy/CHANGELOG.md`, and `--latest=false`.
+The first release is `hsmsproxy/v0.1.0`.
+
+## Local development across the modules
+
+`make work` creates a `go.work` joining the root, `tracepack/` and `hsmsproxy/`.
 It is gitignored and never committed:
-a committed workspace would make root builds select dependency versions from tracepack's requirements,
-and it would hide a missing `require` in `tracepack/go.mod`.
+a committed workspace would make root builds select dependency versions from the nested modules' requirements,
+and it would hide a missing `require` in their `go.mod`.
 Makefile variables built on `go list` run with `GOWORK=off`,
 and `LATEST_GIT_TAG` matches only `v[0-9]*` tags,
 so root targets behave the same with or without a workspace.

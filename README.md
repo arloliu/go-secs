@@ -149,6 +149,13 @@ and SECS-I over TCP/IP (SEMI E4), together with an SML (SECS Message Language) p
   `gem.FormatTime` and `gem.ParseTime` convert the E5 TIME strings to and from `time.Time`.
 * **logger** — a small logging façade for integrating your own logging framework.
 
+Two more modules live in this repository, each with its own versions:
+
+* **[tracepack](tracepack/README.md)** — a compressed, indexed file format for recorded SECS-II traffic.
+* **[hsmsproxy](hsmsproxy/README.md)** — a service that keeps the HSMS link to an equipment up while the client restarts,
+  and a package that runs it inside a test.
+  A client connects through it with `hsmsss.WithProxy`.
+
 ## Performance
 
 `v2` is benchmarked against the latest `v1` release with a standalone module (see

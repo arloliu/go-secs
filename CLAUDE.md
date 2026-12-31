@@ -2,7 +2,8 @@
 
 ## Identity
 
-**go-secs** (`github.com/arloliu/go-secs`) is a Go library implementing SECS-II (SEMI E5), HSMS / HSMS-SS (SEMI E37 / E37.1), and SECS-I over TCP/IP (SEMI E4) for semiconductor-equipment communication. Consumed as a dependency; no binary.
+**go-secs** (`github.com/arloliu/go-secs`) is a Go library implementing SECS-II (SEMI E5), HSMS / HSMS-SS (SEMI E37 / E37.1), and SECS-I over TCP/IP (SEMI E4) for semiconductor-equipment communication. Consumed as a dependency.
+The library has no binary; the nested modules `tracepack/` and `hsmsproxy/` have one each.
 
 Public packages: `hsms`, `hsmsss`, `secs1`, `secs2`, `sml`, `gem`, `logger`.
 Private: `internal/{framecodec,gencap,pool,throttle,wire}` —
