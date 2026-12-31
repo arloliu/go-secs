@@ -100,6 +100,7 @@ equipment:                       # the connection to the equipment
 maxClientAway: 40s               # how long the equipment's link is kept without a client
 resendUnanswered: true           # whether the next client gets a message that the last one did not answer
 queueSize: 32MiB                 # memory for waiting messages, per equipment, both directions together
+frameBufferLimit: 512KiB         # largest buffer a connection keeps for the messages it sends; a larger message gets its own
 
 memory:
   guard: true                    # end the longest queue when the container or host runs out of memory
@@ -174,6 +175,9 @@ Many absent clients together can therefore need more memory than the container h
 The memory guard then ends the equipment connection whose queue it measured as the longest, with an error in the log, rather than let the container be killed.
 It makes that less likely and does not rule it out: size the container for the number of equipments.
 If the limit cannot be read from inside the container, set it in the environment variable `OOMORI_MEMORY_LIMIT`.
+
+Besides its queue, each equipment has two connections, and each of them can keep one buffer of up to `frameBufferLimit` as long as it lives.
+Raise the limit only if messages larger than it are frequent: the proxy then passes them on a little faster, and holds more memory.
 
 ### Log
 

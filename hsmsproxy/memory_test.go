@@ -219,6 +219,32 @@ func TestMemory_LargeSizes(t *testing.T) {
 	})
 }
 
+// A connection keeps a buffer of the largest message it sent, up to the limit and no longer than it lives.
+func TestFrameBufferLimit(t *testing.T) { // not parallel, because it measures the heap
+	const size = 8 << 20
+
+	// kept returns what the proxy holds after it has passed on one large message.
+	kept := func(change func(*Config)) int64 {
+		h := newHarness(t, change)
+		equipment := newScripted(t, nil)
+		client, peer := h.pair(equipment)
+		before := liveHeap()
+
+		require.NoError(t, peer.Send(event(1, make([]byte, size)...)))
+		require.Len(t, client.Next(t, testpeer.Data), 10+size)
+		require.NoError(t, client.Send(event(1).Reply()))
+		receive(t, equipment.data, "reply")
+
+		held := liveHeap() - before
+		t.Logf("%d bytes held", held)
+
+		return held
+	}
+
+	require.Less(t, kept(func(*Config) {}), int64(size/2), "the default keeps none of this size")
+	require.Greater(t, kept(func(cfg *Config) { cfg.FrameBufferLimit = 3 << 30 }), int64(size/2), "a higher limit keeps it")
+}
+
 // The variable is oomori's own, so a wrong value in it has to stop the start as a wrong setting does.
 func TestMemory_InvalidLimit(t *testing.T) {
 	t.Setenv("OOMORI_MEMORY_LIMIT", "a lot")

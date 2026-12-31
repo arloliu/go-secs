@@ -175,6 +175,8 @@ func (g *leg) connect(role hsmsss.Option, opts ...hsms.ConnOption) error {
 		hsms.WithLogger(connLogger{g.log}),
 		hsms.WithCloseTimeout(g.link.proxy.cfg.CloseTimeout),
 		hsms.WithWireObserver(g.onFrame),
+		// No frame is larger than MaxMessageSize and its length field, and a higher limit might not fit into an int.
+		hsms.WithWireObserverBufferLimit(int(min(g.link.proxy.cfg.FrameBufferLimit.Int64(), hsms.MaxMessageSize+4))),
 		hsms.WithSocketObserver(g.onSocket),
 	)
 	for _, opt := range opts {

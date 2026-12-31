@@ -3,6 +3,7 @@ package hsmsproxy
 import (
 	"net"
 	"net/http"
+	"runtime"
 	"slices"
 	"sync"
 	"testing"
@@ -418,6 +419,16 @@ func notice(id uint32) testpeer.Frame { return testpeer.NewData(1, 6, 11, id) }
 
 // request returns an S1F1.
 func request(id uint32) testpeer.Frame { return testpeer.NewData(1, 0x80|1, 1, id) }
+
+// liveHeap returns the memory in use after a collection.
+func liveHeap() int64 {
+	var stats runtime.MemStats
+
+	runtime.GC() //nolint:revive // only live memory counts
+	runtime.ReadMemStats(&stats)
+
+	return int64(stats.HeapAlloc) //nolint:gosec // a heap is not that large
+}
 
 // receive waits for a value of ch.
 func receive[T any](t *testing.T, ch <-chan T, what string) T {

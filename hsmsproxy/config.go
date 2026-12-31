@@ -52,6 +52,12 @@ type Config struct {
 	// [github.com/arloliu/go-secs/v2/hsms.MaxMessageSize] less the 10 bytes of the header.
 	QueueSize fuda.ByteSize `yaml:"queueSize" default:"32MiB" validate:"gte=16777605"`
 
+	// FrameBufferLimit is the largest buffer that a connection keeps for copies of the messages it sends;
+	// 0 keeps none.
+	// A larger message costs a buffer of its own each time, but holds no memory afterwards.
+	// See [github.com/arloliu/go-secs/v2/hsms.WithWireObserverBufferLimit].
+	FrameBufferLimit fuda.ByteSize `yaml:"frameBufferLimit" default:"512KiB" validate:"gte=0"`
+
 	// Memory holds the settings of the memory guard.
 	Memory MemoryConfig `yaml:"memory"`
 }
