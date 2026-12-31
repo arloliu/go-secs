@@ -99,7 +99,7 @@ equipment:                       # the connection to the equipment
 
 maxClientAway: 40s               # how long the equipment's link is kept without a client
 resendUnanswered: true           # whether the next client gets a message that the last one did not answer
-queueSize: 32MiB                 # per equipment, both directions together
+queueSize: 32MiB                 # memory for waiting messages, per equipment, both directions together
 
 memory:
   guard: true                    # end the longest queue when the container or host runs out of memory
@@ -168,7 +168,9 @@ Number them with `hsms.GenerateMsgSystemBytes`.
 
 ### Memory
 
-Each equipment can use up to `queueSize`, so many absent clients together can need more memory than the container has.
+The messages waiting for one equipment and its client can use up to `queueSize`,
+where a message counts as its body plus 400 bytes, about what the proxy needs to hold it.
+Many absent clients together can therefore need more memory than the container has.
 The memory guard then ends the equipment connection whose queue it measured as the longest, with an error in the log, rather than let the container be killed.
 It makes that less likely and does not rule it out: size the container for the number of equipments.
 If the limit cannot be read from inside the container, set it in the environment variable `OOMORI_MEMORY_LIMIT`.

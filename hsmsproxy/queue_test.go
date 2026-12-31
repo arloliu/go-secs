@@ -1,13 +1,16 @@
 package hsmsproxy
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"runtime"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/arloliu/go-secs/hsmsproxy/internal/testpeer"
 	"github.com/arloliu/go-secs/v2/hsms"
 	"github.com/arloliu/go-secs/v2/secs2"
 	"github.com/stretchr/testify/require"
@@ -69,11 +72,11 @@ func (q *plainQueue) answered(g *leg, reply *hsms.DataMessage) bool {
 func (q *plainQueue) bytes() int {
 	n := 0
 	for _, m := range q.held {
-		n += 14 + m.data.BodyLen()
+		n += messageOverhead + m.data.BodyLen()
 	}
 
 	for _, m := range q.out {
-		n += 14 + m.BodyLen()
+		n += messageOverhead + m.BodyLen()
 	}
 
 	return n
@@ -256,6 +259,45 @@ func TestQueues_LikeThePlainOne(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) { run(t, seed) }) // its clock makes the pauses free
 		})
+	}
+}
+
+// Messages take no more memory than queueSize counts for them, small ones neither.
+func TestQueues_Memory(t *testing.T) { // not parallel, because it measures the heap
+	const count = 50_000
+
+	heap := func() int64 {
+		var stats runtime.MemStats
+
+		runtime.GC() //nolint:revive // only live memory counts
+		runtime.ReadMemStats(&stats)
+
+		return int64(stats.HeapAlloc) //nolint:gosec // a heap is not that large
+	}
+
+	for _, size := range []int{0, 100, 1000} {
+		frame := testpeer.NewData(1, 0x80|6, 11, 0, make([]byte, size)...)
+		wire := append(binary.BigEndian.AppendUint32(nil, uint32(len(frame))), frame...) //nolint:gosec // it is short
+
+		var q queues
+
+		before := heap()
+
+		for i := range uint32(count) {
+			binary.BigEndian.PutUint32(wire[10:], i)
+
+			m, err := hsms.DecodeHSMSMessage(wire)
+			require.NoError(t, err)
+
+			data, ok := m.(*hsms.DataMessage)
+			require.True(t, ok)
+			q.hold(data)
+		}
+
+		used := heap() - before
+		t.Logf("body of %d bytes: %d bytes of heap for each message, counted as %d", size, used/count, q.bytes/count)
+		require.LessOrEqual(t, used, q.bytes)
+		require.Equal(t, count, q.len()) // which also keeps them alive until here
 	}
 }
 

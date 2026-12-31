@@ -675,10 +675,10 @@ func TestQueueSize(t *testing.T) {
 	}
 
 	require.NoError(t, otherPeer.Send(event(1, make([]byte, part)...)))
-	queued(other.addr, 14+part)
+	queued(other.addr, messageOverhead+part)
 	require.NoError(t, peer.Send(event(1, make([]byte, part)...)))
 	client.Next(t, testpeer.Data) // it stays queued, because it is not answered
-	queued(one.addr, 14+part)
+	queued(one.addr, messageOverhead+part)
 	require.Empty(t, h.log.Lines("leg ended"))
 
 	require.NoError(t, client.Send(testpeer.NewData(1, 7, 3, 2, make([]byte, part)...)))
