@@ -6,7 +6,7 @@ tags: [hsms, send, generations, lifecycle, race]
 status: draft
 generated: {by: "claude/opus-5.6", at: 2026-12-30T12:00:00Z}
 sources:
-  - {resource: hsms/connection_send.go, digest: sha256:1669584609dc9c19, revision: 53924b5}
+  - {resource: hsms/connection_send.go, digest: sha256:0adb80958909685f, revision: c7c8591}
   - {resource: hsms/epoch.go, digest: sha256:8632e47068355edd, revision: 53924b5}
 ---
 

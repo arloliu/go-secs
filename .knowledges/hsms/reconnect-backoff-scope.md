@@ -10,7 +10,7 @@ verified:
 sources:
   - {resource: hsms/connection.go, digest: sha256:60de5f6536406864, revision: 53924b5}
   - {resource: hsms/connection_lifecycle.go, digest: sha256:4969581282017392, revision: 53924b5}
-  - {resource: hsms/connection_config.go, digest: sha256:fe4de03d86aa7fba, revision: 88ad632}
+  - {resource: hsms/connection_config.go, digest: sha256:a094343eaa3fb047, revision: c7c8591}
   - {resource: hsms/connection_runtime.go, digest: sha256:7a7016e50475a610, revision: a28bca8}
   - {resource: hsms/connection_metrics.go, digest: sha256:87b11ae3785c0870, revision: 2a92a5e}
   - {resource: hsms/supervisor.go, digest: sha256:0aee8419bec120fc, revision: 53924b5}

@@ -7,10 +7,10 @@ status: draft
 generated: {by: "claude/opus-5.6", at: 2026-12-30T12:00:00Z}
 sources:
   - {resource: hsms/reply_registry.go, digest: sha256:cc7f9dab62f6ad14, revision: a28bca8}
-  - {resource: hsms/connection_send.go, digest: sha256:1669584609dc9c19, revision: 53924b5}
+  - {resource: hsms/connection_send.go, digest: sha256:0adb80958909685f, revision: c7c8591}
   - {resource: hsms/connection_runtime.go, digest: sha256:7a7016e50475a610, revision: a28bca8}
   - {resource: hsms/session.go, digest: sha256:2496fbf0a3e18e86, revision: d059562}
-  - {resource: hsms/connection_config.go, digest: sha256:fe4de03d86aa7fba, revision: 88ad632}
+  - {resource: hsms/connection_config.go, digest: sha256:a094343eaa3fb047, revision: c7c8591}
   - {resource: hsms/reply_registry_test.go, digest: sha256:cc38ce434f8a5eca, revision: a28bca8}
   - {resource: hsms/reply_matching_test.go, digest: sha256:6022e0a72f58e295, revision: a28bca8}
   - {resource: hsms/s9_correlation_test.go, digest: sha256:d63a3c5ea9b47ced, revision: d059562}

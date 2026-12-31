@@ -6,7 +6,7 @@ tags: [hsms, hsmsss, send, generation, concurrency]
 status: draft
 generated: {by: "claude/opus-5.6", at: 2026-12-30T15:25:00Z}
 sources:
-  - {resource: hsms/connection_send.go, digest: sha256:1669584609dc9c19, revision: 53924b5}
+  - {resource: hsms/connection_send.go, digest: sha256:0adb80958909685f, revision: c7c8591}
   - {resource: hsms/connection_lifecycle.go, digest: sha256:4969581282017392, revision: 53924b5}
   - {resource: hsms/connection.go, digest: sha256:60de5f6536406864, revision: 53924b5}
   - {resource: hsms/epoch.go, digest: sha256:8632e47068355edd, revision: 53924b5}

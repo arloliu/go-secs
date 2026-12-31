@@ -8,7 +8,7 @@ generated: {by: "claude/sonnet-5", at: 2026-08-12T08:33:19Z}
 verified:
   - {by: "claude/sonnet-5", at: 2026-08-12T08:43:44Z}
 sources:
-  - {resource: hsms/connection_send.go, digest: sha256:1669584609dc9c19, revision: 53924b5}
+  - {resource: hsms/connection_send.go, digest: sha256:0adb80958909685f, revision: c7c8591}
   - {resource: hsms/errors.go, digest: sha256:e5ca779322f09ac5, revision: da56326}
   - {resource: internal/wire/body.go, digest: sha256:2fa6355ec9459b7c, revision: be7a75b}
 ---
