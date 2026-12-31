@@ -74,6 +74,7 @@ make lint-hsmsproxy      # pinned linter, root .golangci.yaml
 make test-hsmsproxy      # hsmsproxy's tests with -race
 make check-hsmsproxy-consumer  # GOWORK=off: tidy go.mod, build, -race tests; must pass before any hsmsproxy/ tag
 make update-pkg-cache-hsmsproxy
+make -C hsmsproxy help   # the module's own targets, such as build (dist/hsmsproxy), test-fast and coverage
 
 # CI entry point
 make ci                  # check + docs-check + test + the lint/test gates of the nested modules
