@@ -4,7 +4,7 @@
 
 1. `make lint` — fix all issues.
 2. `make test` — must pass with race detector.
-3. Touched `tracepack/` or `tools/gemgen/`?
+3. Touched `tracepack/`, `hsmsproxy/` or `tools/gemgen/`?
    Steps 1–2 never reach them; run that module's lint and test targets below (`make ci` runs every gate).
 4. Touched connection state, timers, or block transport?
    Run `make stress-quick` (or `make stress-test` for a broader sweep).
@@ -61,7 +61,7 @@ make test-gemgen          # gemgen's own unit tests
 make test-gemgen-integration  # real-compile guard against secs2 (build tag: integration)
 
 # tracepack (nested module github.com/arloliu/go-secs/tracepack -- root lint/test/ci never reach it)
-make work                # create the local go.work (gitignored) for root + tracepack development
+make work                # create the local go.work (gitignored) for root + tracepack + hsmsproxy development
 make lint-tracepack      # pinned linter, root .golangci.yaml
 make test-tracepack      # tracepack's tests with -race
 make test-tracepack-386  # vet + tests with GOARCH=386 (32-bit int), no -race
@@ -69,16 +69,22 @@ make check-tracepack-consumer  # GOWORK=off: tidy go.mod, build, -race tests; mu
 make fuzz-tracepack      # FUZZ_TIME=30s default
 make update-pkg-cache-tracepack
 
+# hsmsproxy (nested module github.com/arloliu/go-secs/hsmsproxy -- root lint/test/ci never reach it)
+make lint-hsmsproxy      # pinned linter, root .golangci.yaml
+make test-hsmsproxy      # hsmsproxy's tests with -race
+make check-hsmsproxy-consumer  # GOWORK=off: tidy go.mod, build, -race tests; must pass before any hsmsproxy/ tag
+make update-pkg-cache-hsmsproxy
+
 # CI entry point
-make ci                  # check + docs-check + test + gemgen and tracepack lint/test gates
+make ci                  # check + docs-check + test + the lint/test gates of the nested modules
 ```
 
-## tracepack module rules
+## Rules for tracepack and hsmsproxy
 
-- `tracepack/go.mod` never carries a `replace` directive;
+- Their `go.mod` never carries a `replace` directive;
   it requires go-secs by a released version,
   or by a pseudo-version of a pushed `main` commit until a release has what it needs.
 - `go.work` and `go.work.sum` are gitignored and never committed.
-- Release steps for both modules: `docs/guides/releasing.md`.
+- Release steps for all modules: `docs/guides/releasing.md`.
 
 Run `make` with no target for a categorized help list.
