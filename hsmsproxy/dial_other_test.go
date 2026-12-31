@@ -2,13 +2,7 @@
 
 package hsmsproxy
 
-import (
-	"net"
-	"testing"
-)
-
-// established cannot tell here.
-func established(*testing.T, net.Conn) bool { return false }
+import "testing"
 
 func unreachable(t *testing.T) string {
 	t.Helper()

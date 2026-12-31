@@ -2,6 +2,7 @@ package hsmsproxy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -31,7 +32,7 @@ const (
 // A T7 up to T6 would end the link while the equipment may still answer the Select.
 const selectMargin = 5 * time.Second
 
-// The points of a leg that a test can hold; see [Proxy.at].
+// The points that a test can hold; see [Proxy.at].
 const (
 	atStart    = "start"    // the worker has not looked yet whether the leg has ended
 	atChecked  = "checked"  // it has, and the leg had not
@@ -42,6 +43,12 @@ const (
 	atDeliver  = "deliver"  // go-secs has delivered it, and the proxy has not taken it yet
 	atAway     = "away"     // the client was away too long, and the proxy has not acted on it yet
 	atClosing  = "closing"  // the leg has ended, and its connection is not closed yet
+
+	// These have no leg.
+	atRequest = "request" // a request has come, and Close does not wait for it yet
+	atRefuse  = "refuse"  // a request is about to be refused
+	atSweep   = "sweep"   // a link may have come out of use
+	atShed    = "shed"    // the longest queue is chosen, and its leg has not ended yet
 )
 
 // leg is one HSMS connection over one socket: to the equipment, or to a client.
@@ -345,7 +352,7 @@ func (g *leg) write() {
 		}
 
 		if err != nil {
-			l.end(g, "a write failed: "+err.Error())
+			l.end(g, "") // go-secs has closed the socket, and names the cause
 		}
 	}
 }
@@ -366,7 +373,7 @@ func (g *leg) close() {
 	<-g.opened
 	g.link.proxy.at(atClosing, g, nil)
 
-	if err := g.conn.Close(); err != nil {
+	if err := g.conn.Close(); err != nil && !errors.Is(err, hsms.ErrNotOpen) {
 		g.log.Warn("closing the connection took too long", "error", err)
 	}
 

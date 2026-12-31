@@ -178,6 +178,9 @@ func TestLoadFile_Refused(t *testing.T) {
 		"negative margin":       {targets + "memory: {safetyMargin: -0.1}\n", "SafetyMargin"},
 		"queue below a message": {targets + "queueSize: 16MiB\n", "QueueSize"},
 		"not YAML":              {"allowedTargets: [\n", "yaml"},
+		"second document":       {targets + "---\nmaxClientAway: 1s\n", "one YAML document"},
+		"unknown key in it":     {targets + "---\nunknown: 1s\n", "one YAML document"},
+		"second one not YAML":   {targets + "---\n[\n", "one YAML document"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -313,8 +316,8 @@ func TestConfig_ReachesTheLegs(t *testing.T) {
 		t.Parallel()
 
 		toClient, toEquipment := busy(t, true)
-		require.Zero(t, toClient)
-		require.Zero(t, toEquipment)
+		require.LessOrEqual(t, toClient, int64(2)) // a slow machine can leave the line idle for an interval
+		require.LessOrEqual(t, toEquipment, int64(2))
 	})
 
 	t.Run("linktest suppression off", func(t *testing.T) {

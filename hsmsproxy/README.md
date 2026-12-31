@@ -63,7 +63,7 @@ Any other status is a refusal, with the reason in one line:
 
 | Status | Reason |
 |---|---|
-| 400 | not HTTP (plain HSMS included), no valid target, an unknown or invalid setting, or a request with a body |
+| 400 | not HTTP/1.1 (plain HSMS included), no valid target, an unknown or invalid setting, or a request with a body |
 | 403 | the target is outside `allowedTargets` |
 | 405 | another method than `CONNECT` |
 | 409 | another client is connected to this equipment, or a newer one took the waiting place |
@@ -75,7 +75,7 @@ A port scan or a TCP health check never reaches any equipment.
 ## Settings
 
 Only `allowedTargets` is required; the other values shown are the defaults.
-The file is read at the start only, and a wrong value or an unknown key stops the start.
+The file is read at the start only, and a wrong value, an unknown key or a second YAML document stops the start.
 
 ```yaml
 listen: ":7000"
@@ -120,7 +120,8 @@ They count before the file.
 | `Hsms-Max-Client-Away` | `maxClientAway` |
 | `Hsms-Resend-Unanswered` | `resendUnanswered` |
 
-- `maxClientAway` and `resendUnanswered` count as soon as the client is connected.
+- `maxClientAway` and `resendUnanswered` count once the client is Selected.
+  A client that leaves before that changes nothing.
 - The others count when the equipment is connected the next time.
   Until then the proxy logs a warning if they differ from the values in use.
   To apply them at once, keep the client away for `maxClientAway`.
@@ -140,7 +141,7 @@ An address and a host name are two targets, and the equipment refuses the second
 
 **A client whose machine is lost blocks its place for a short time.**
 The proxy notices after about 10 seconds with the default linktest, 15 if messages were on the way, and refuses other clients until then.
-A client that stops or crashes closes its socket, so its place is free at once.
+A client that stops or crashes closes its socket, so its place is usually free at once; closing the connection can take up to `closeTimeout`.
 
 **Equipment that hangs is noticed as late as its linktest says**, after about three minutes with the defaults.
 The client's link drops at the same moment as the equipment's.
@@ -162,7 +163,8 @@ A client that comes back later than that still gets the message, and answers it 
 
 **System Bytes are not changed.**
 A client that numbers its requests from 1 after each start can meet a late reply to a request of its former run.
-Number them with `hsms.GenerateMsgSystemBytes`, or turn on `hsms.WithStrictReplyMatching`.
+Number them with `hsms.GenerateMsgSystemBytes`.
+`hsms.WithStrictReplyMatching` helps too, but still takes a late reply of the same stream and function for the new one.
 
 ### Memory
 

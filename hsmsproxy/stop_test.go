@@ -136,6 +136,7 @@ func TestStop_LeavesNothing(t *testing.T) {
 			client := testpeer.Connect(t, h.addr, equipment.addr)
 			held.wait()
 			h.endLeg(equipment.addr, false)
+			<-time.After(20 * time.Millisecond) // a close that did not wait for the open would come now
 			held.open()
 			status, _ := client.Answer(t)
 			require.Equal(t, http.StatusBadGateway, status)
@@ -146,6 +147,7 @@ func TestStop_LeavesNothing(t *testing.T) {
 			client := h.connect(equipment.addr)
 			held.wait()
 			h.endLeg(equipment.addr, true)
+			<-time.After(20 * time.Millisecond) // as above
 			held.open()
 			client.Closed(t)
 		}},
@@ -345,6 +347,7 @@ func TestLog_Cause(t *testing.T) {
 			reject[3] = 4
 			require.NoError(t, peer.Send(reject, event(1, []byte(secret)...)))
 			require.Equal(t, event(1, []byte(secret)...), client.Next(t, testpeer.Data))
+			h.log.Await(t, 2, "leg up")
 			tt.do(t, h, client, peer)
 
 			line := h.log.Await(t, 1, "leg ended", "leg", tt.leg)[0]
@@ -400,14 +403,29 @@ func TestLog_Cause(t *testing.T) {
 	}
 }
 
+// A leg that ended before its connection was opened has nothing to close, which is no fault.
+func TestLog_EndedBeforeTheOpen(t *testing.T) {
+	t.Parallel()
+
+	equipment := newScripted(t, nil)
+	h := newHarness(t)
+	held := h.hold(atStart, false)
+	client := testpeer.Connect(t, h.addr, equipment.addr)
+	held.wait()
+	h.endLeg(equipment.addr, false)
+	held.open()
+	status, _ := client.Answer(t)
+	require.Equal(t, http.StatusBadGateway, status)
+	h.log.Await(t, 1, "leg ended", "leg", "equipment")
+	require.Empty(t, h.log.Lines("closing the connection failed"))
+	require.Empty(t, h.log.Lines("closing the connection took too long"))
+}
+
 // A dial that fails has a line of its own.
 func TestLog_DialFailed(t *testing.T) {
 	t.Parallel()
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	target := ln.Addr().String()
-	require.NoError(t, ln.Close())
+	const target = "127.0.0.1:1" // nothing listens there
 
 	h := newHarness(t)
 	status, _ := testpeer.Connect(t, h.addr, target).Answer(t)

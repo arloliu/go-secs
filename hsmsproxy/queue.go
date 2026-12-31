@@ -33,7 +33,7 @@ type queues struct {
 	// out are the messages for the equipment.
 	out list.List
 	// bytes is the size of all queued messages.
-	bytes int
+	bytes int64
 }
 
 // messageAt returns the message at e, or nil if there is none.
@@ -47,7 +47,7 @@ func messageAt(e *list.Element) *message {
 	return m
 }
 
-func (m *message) size() int { return frameOverhead + m.BodyLen() }
+func (m *message) size() int64 { return frameOverhead + int64(m.BodyLen()) }
 
 // hold queues a message for the client.
 func (q *queues) hold(data *hsms.DataMessage) {

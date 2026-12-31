@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/arloliu/go-secs/hsmsproxy/internal/testpeer"
 	"github.com/arloliu/oomori"
 	"github.com/stretchr/testify/require"
 )
@@ -92,7 +93,7 @@ func TestMemory(t *testing.T) {
 		require.NoError(t, peer.Send(event(1, make([]byte, size)...)))
 		h.eventually("event queued", func() bool {
 			n := 0
-			h.read(equipment.addr, func(l *link) { n = l.equipment.bytes })
+			h.read(equipment.addr, func(l *link) { n = int(l.equipment.bytes) })
 
 			return n > size
 		})
@@ -141,6 +142,66 @@ func TestMemory(t *testing.T) {
 
 	require.NoError(t, h.Close())
 	require.True(t, guard.closed)
+}
+
+// The queue that was chosen can empty before its leg is ended.
+func TestMemory_QueueEmptiesMeanwhile(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, func(cfg *Config) {
+		cfg.Memory.CheckInterval = 5 * time.Millisecond
+		cfg.Memory.MinQueueSize = 1000
+	})
+	equipment := newScripted(t, nil)
+	client, peer := h.pair(equipment)
+	require.NoError(t, peer.Send(event(1, make([]byte, 1000)...)))
+	m := client.Next(t, testpeer.Data)
+
+	held := h.hold(atShed, false)
+	guard := &fakeGuard{level: oomori.LevelCritical, reclaimed: oomori.Reclaimed{Collected: true}}
+	h.watch(guard)
+	held.wait()
+	require.NoError(t, client.Send(m.Reply()))
+	receive(t, equipment.data, "reply")
+	h.eventually("queue empty", func() bool {
+		n := 0
+		h.read(equipment.addr, func(l *link) { n = l.equipment.len() })
+
+		return n == 0
+	})
+	held.open()
+	h.eventually("another check", func() bool {
+		guard.mu.Lock()
+		defer guard.mu.Unlock()
+
+		return guard.reclaims >= 3
+	})
+	require.Empty(t, h.log.Lines("leg ended"))
+}
+
+// Sizes above 2 GiB count where an int has 32 bits too.
+func TestMemory_LargeSizes(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, func(cfg *Config) {
+		cfg.QueueSize = 3 << 30
+		cfg.Memory.MinQueueSize = 2 << 30
+	})
+	equipment := newScripted(t, nil)
+	client, peer := h.pair(equipment)
+	require.NoError(t, peer.Send(event(1)))
+	client.Next(t, testpeer.Data)
+	h.shed()
+	require.Empty(t, h.log.Lines("leg ended"))
+
+	h.read(equipment.addr, func(l *link) {
+		l.equipment.bytes += 3<<30 - 28 // as if that much were queued
+		l.limit(l.equipment)
+		require.False(t, l.equipment.ended)
+		l.equipment.bytes += 28
+		l.limit(l.equipment)
+		require.True(t, l.equipment.ended)
+	})
 }
 
 // The variable is oomori's own, so a wrong value in it has to stop the start as a wrong setting does.

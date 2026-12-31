@@ -159,9 +159,9 @@ func RawEquipment(t testing.TB, on func(r *Raw, f Frame) bool) string {
 	require.NoError(t, err)
 
 	var (
-		mu    sync.Mutex
-		conns []net.Conn
-		wg    sync.WaitGroup
+		conns     []net.Conn
+		wg        sync.WaitGroup
+		accepting = make(chan struct{})
 	)
 
 	serve := func(conn net.Conn) {
@@ -181,27 +181,26 @@ func RawEquipment(t testing.TB, on func(r *Raw, f Frame) bool) string {
 		}
 	}
 
-	wg.Go(func() {
+	go func() {
+		defer close(accepting)
+
 		for {
 			conn, err := ln.Accept()
 			if err != nil {
 				return
 			}
 
-			mu.Lock()
 			conns = append(conns, conn)
-			mu.Unlock()
 			wg.Go(func() { serve(conn) })
 		}
-	})
+	}()
 	t.Cleanup(func() {
 		_ = ln.Close()
+		<-accepting // a connection that comes just now is closed too
 
-		mu.Lock()
 		for _, conn := range conns {
 			_ = conn.Close()
 		}
-		mu.Unlock()
 		wg.Wait()
 	})
 

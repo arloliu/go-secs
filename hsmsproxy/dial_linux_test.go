@@ -10,31 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// established reports whether neither side has closed the connection.
-// It asks the kernel, because the goroutine that reads the connection may not have come to its end yet.
-func established(t *testing.T, conn net.Conn) bool {
-	t.Helper()
-
-	const tcpEstablished = 1
-
-	tcp, ok := conn.(*net.TCPConn)
-	require.True(t, ok)
-	raw, err := tcp.SyscallConn()
-	require.NoError(t, err)
-
-	state := 0
-	if raw.Control(func(fd uintptr) {
-		// The state is the first byte of the answer, which is cut to the size of an int32.
-		state, err = syscall.GetsockoptInt(int(fd), syscall.IPPROTO_TCP, syscall.TCP_INFO) //nolint:gosec // a file descriptor is small
-		state &= 0xff
-	}) != nil {
-		return false // this side has closed it
-	}
-	require.NoError(t, err)
-
-	return state == tcpEstablished
-}
-
 // unreachable returns an address on this machine at which a TCP connect hangs:
 // a listener that accepts nothing, and whose queue of new connections is full.
 func unreachable(t *testing.T) string {

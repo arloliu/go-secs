@@ -1,6 +1,7 @@
 package hsmsproxy
 
 import (
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -33,6 +34,9 @@ func TestRequest_Refused(t *testing.T) {
 		{"another method", "GET / HTTP/1.1\r\nHost: x\r\n\r\n", 405, "only CONNECT"},
 		{"another method for the target", "POST http://" + equipment.addr + "/ HTTP/1.1\r\nHost: x\r\n\r\n", 405, "only CONNECT"},
 		{"another method with a body that never comes", "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n", 405, "only CONNECT"},
+		{"OPTIONS for the server, and a CONNECT behind it", "OPTIONS * HTTP/1.1\r\nHost: x\r\n\r\n" + connect + "\r\n", 405, "only CONNECT"},
+		{"HTTP/1.0", "CONNECT " + equipment.addr + " HTTP/1.0\r\n\r\n", 400, "HTTP/1.1"},
+		{"HTTP/1.0 with a chunked body that never comes", "CONNECT " + equipment.addr + " HTTP/1.0\r\nTransfer-Encoding: chunked\r\n\r\n", 400, "HTTP/1.1"},
 		{"no port", "CONNECT 127.0.0.1 HTTP/1.1\r\nHost: x\r\n\r\n", 400, "not host:port"},
 		{"no host", "CONNECT :5000 HTTP/1.1\r\nHost: 127.0.0.1:5000\r\n\r\n", 400, "not host:port"},
 		{"port 0", "CONNECT 127.0.0.1:0 HTTP/1.1\r\nHost: x\r\n\r\n", 400, "no valid port"},
@@ -388,6 +392,17 @@ func TestReady_RequestBehindTheSelect(t *testing.T) {
 		require.Equal(t, i, client.Next(t, testpeer.Data).ID())
 		h.disconnect(equipment.addr, client)
 	}
+
+	// The same without the race: this client never selects, so only the message can tell.
+	h.connect(equipment.addr)
+
+	var g *leg
+	h.read(equipment.addr, func(l *link) {
+		g = l.client
+		require.False(t, g.ready)
+	})
+	g.onData(newMessage(t, 1, 3, false, 1000, 0), nil)
+	h.read(equipment.addr, func(*link) { require.True(t, g.ready) })
 }
 
 // A client that comes while the proxy stops is told so, and touches nothing.
@@ -411,6 +426,93 @@ func TestRequest_WhileStopping(t *testing.T) {
 	require.Equal(t, http.StatusServiceUnavailable, c.refusal.status)
 	p.sweep(l)
 	require.Empty(t, p.links)
+}
+
+// A request that Close does not know of yet finds the proxy stopped, and touches nothing.
+func TestRequest_HeldBeforeItCounts(t *testing.T) {
+	t.Parallel()
+
+	equipment := newScripted(t, nil)
+	h := newHarness(t)
+	held := h.hold(atRequest, false)
+	testpeer.Connect(t, h.addr, equipment.addr)
+	held.wait()
+	require.NoError(t, h.Close()) // it does not wait for the request
+	refused := h.hold(atRefuse, false)
+	held.open()
+	refused.wait()
+	require.Nil(t, h.link(equipment.addr), "a link was made after the stop")
+	refused.open()
+	h.log.Await(t, 1, "client refused", "status", "503", "reason", endedByStop)
+	require.Empty(t, equipment.conns)
+}
+
+// Close waits for a request that it knows of, a refused one included.
+func TestRequest_HeldInARefusal(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	held := h.hold(atRefuse, false)
+	testpeer.Connect(t, h.addr, "nowhere")
+	held.wait()
+
+	stopped := make(chan error, 1)
+	go func() { stopped <- h.Close() }()
+	require.Never(t, func() bool { return len(stopped) > 0 }, 100*time.Millisecond, 10*time.Millisecond, "Close did not wait")
+	held.open()
+	require.NoError(t, receive(t, stopped, "end of the stop"))
+}
+
+// A goroutine that finds a link out of use must not forget it when a client has come meanwhile, nor the link that followed it.
+func TestSweep_ComesLate(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		stop bool
+	}{{"the client stays", false}, {"the proxy stops", true}} {
+		for _, replaced := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, link replaced %v", tt.name, replaced), func(t *testing.T) {
+				t.Parallel()
+
+				equipment := newScripted(t, answering)
+				h := newHarness(t)
+				client, peer := h.pair(equipment)
+				former := h.link(equipment.addr)
+
+				// The goroutines of both legs come here when the equipment has dropped.
+				sweeps := []*gate{h.hold(atSweep, false), h.hold(atSweep, false)}
+				require.NoError(t, peer.Close())
+				client.Closed(t)
+				sweeps[0].wait()
+				sweeps[1].wait()
+
+				if replaced {
+					sweeps[0].open()
+					h.eventually("link forgotten", func() bool { return h.link(equipment.addr) == nil })
+				}
+
+				next := h.enter(equipment.addr, 5)
+				next.await(t, 5)
+				present := h.link(equipment.addr)
+				require.Equal(t, replaced, present != former)
+
+				if tt.stop {
+					stopped := make(chan error, 1)
+					go func() { stopped <- h.Close() }()
+					sweeps[0].open()
+					sweeps[1].open()
+					require.NoError(t, receive(t, stopped, "end of the stop"))
+
+					return
+				}
+
+				sweeps[0].open()
+				sweeps[1].open()
+				require.Never(t, func() bool { return h.link(equipment.addr) != present }, 50*time.Millisecond, 5*time.Millisecond, "a link in use was forgotten")
+			})
+		}
+	}
 }
 
 // The live leg to the equipment keeps its settings, and the proxy says once that a client asked for others.

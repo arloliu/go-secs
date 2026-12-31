@@ -237,7 +237,7 @@ func TestQueues_LikeThePlainOne(t *testing.T) {
 				c.send()
 			}
 
-			require.Equal(t, c.plain.bytes(), c.real.bytes)
+			require.EqualValues(t, c.plain.bytes(), c.real.bytes)
 			require.Equal(t, len(c.plain.held)+len(c.plain.out), c.real.len())
 		}
 

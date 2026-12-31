@@ -153,6 +153,11 @@ func LoadFile(path string) (Config, error) {
 		return Config{}, fmt.Errorf("hsmsproxy: %s: %w", path, err)
 	}
 
+	// Neither pass would look at a second document.
+	if err := strict.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
+		return Config{}, fmt.Errorf("hsmsproxy: %s: the settings have to be one YAML document", path)
+	}
+
 	var cfg Config
 	if err := fuda.LoadBytes(data, &cfg); err != nil {
 		return Config{}, fmt.Errorf("hsmsproxy: %s: %w", path, err)

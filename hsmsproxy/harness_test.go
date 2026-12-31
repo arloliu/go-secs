@@ -22,15 +22,16 @@ type harness struct {
 	addr string
 	log  *testpeer.Log
 
-	mu    sync.Mutex
-	gates []*gate
+	mu      sync.Mutex
+	gates   []*gate
+	started func(l *leg) // see onStart
 }
 
 // gate holds the first goroutine that reaches a point, until the test opens it.
 type gate struct {
 	t       *testing.T
 	point   string
-	client  bool // the leg is a client's
+	client  bool // the leg is a client's; false if the point has no leg
 	match   func(m *hsms.DataMessage) bool
 	reached chan struct{}
 	opened  chan struct{}
@@ -106,13 +107,25 @@ func (h *harness) hold(point string, client bool, match ...func(m *hsms.DataMess
 	return g
 }
 
+// onStart has f called for every leg whose worker starts, one at a time.
+func (h *harness) onStart(f func(l *leg)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	h.started = f
+}
+
 func (h *harness) arrive(point string, l *leg, m *hsms.DataMessage) {
 	h.mu.Lock()
+
+	if point == atStart && h.started != nil {
+		h.started(l)
+	}
 
 	var found *gate
 
 	for _, g := range h.gates {
-		if !g.taken && g.point == point && g.client == (l.equipment != nil) && (g.match == nil || g.match(m)) {
+		if !g.taken && g.point == point && g.client == (l != nil && l.equipment != nil) && (g.match == nil || g.match(m)) {
 			g.taken = true
 			found = g
 
