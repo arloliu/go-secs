@@ -3,8 +3,10 @@
 package testpeer
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -51,9 +53,10 @@ type Endpoint struct {
 
 // Log records the lines of a logger.
 type Log struct {
-	board Board
-	lines []map[string]any
-	raw   []byte
+	board  Board
+	lines  []map[string]any
+	raw    []byte
+	parsed int // the bytes of raw that are in lines
 }
 
 // Update changes the state with f and wakes those who wait for it.
@@ -317,19 +320,27 @@ func (l *Log) Logger() *slog.Logger {
 	return slog.New(slog.NewJSONHandler(l, &slog.HandlerOptions{Level: slog.LevelDebug}))
 }
 
-// Write records one line of a JSON handler.
+// Write records the output of a JSON handler, which may come in pieces of any size.
 func (l *Log) Write(p []byte) (int, error) {
-	line := map[string]any{}
-	if err := json.Unmarshal(p, &line); err != nil {
-		return 0, err
-	}
+	var err error
 
 	l.board.Update(func() {
-		l.lines = append(l.lines, line)
 		l.raw = append(l.raw, p...)
+
+		for {
+			end := bytes.IndexByte(l.raw[l.parsed:], '\n')
+			if end < 0 {
+				return
+			}
+
+			line := map[string]any{}
+			err = errors.Join(err, json.Unmarshal(l.raw[l.parsed:l.parsed+end], &line))
+			l.lines = append(l.lines, line)
+			l.parsed += end + 1
+		}
 	})
 
-	return len(p), nil
+	return len(p), err
 }
 
 // Lines returns the lines with the message msg and the given attributes, a list of names and values.
