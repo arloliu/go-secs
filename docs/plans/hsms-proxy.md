@@ -1,12 +1,12 @@
 # HSMS proxy: keep the equipment link up while the client restarts
 
-Status: active (2026-12-31) — phases 1 and 2 are merged, phase 3 is under way.
+Status: active (2026-12-31) — phases 1 to 3 are merged, the pilot is next.
 
 | Phase | Content | State |
 |---|---|---|
 | 1 | go-secs: a data message no longer answers a control request, and never precedes the `Select.rsp` (§6) | done, #73 |
 | 2 | go-secs: the client option `hsmsss.WithProxy` (§6) | done, #76 |
-| 3 | The proxy, as the nested module `hsmsproxy/`: a package and a service, with build, CI and document wiring (§3–§5, §8) | in-progress |
+| 3 | The proxy, as the nested module `hsmsproxy/`: a package and a service, with build, CI and document wiring (§3–§5, §8) | done, #77 |
 | 4 | Pilot with real equipment (§10) | pending |
 
 ## 1. Purpose
@@ -851,6 +851,12 @@ Made by the owner on 2026-12-31.
 - **Short memory ends the leg with the longest queue**, not the one that receives next.
 - **`maxClientAway` and `resendUnanswered` of a client count from the moment it is ready.**
   The alternative, from its request on, would let a client that never gets in change the limit of an absence that is running.
+- **Where each client has its own network namespace, each gets its own proxy inside it**, on the loopback address.
+  The equipment keeps seeing the client's address, two equipments may have the same address,
+  and one proxy can stop without the others.
+  The alternative, one proxy for all clients of the machine,
+  saves 20 to 50 MB of memory for eight clients with six equipments each.
+  It needs an address in every equipment network and a way from every client to it.
 
 ## 10. Rollout
 
