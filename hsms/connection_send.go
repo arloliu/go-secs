@@ -216,7 +216,7 @@ func (c *connection) writeFrameLocked(ctx context.Context, e *epoch, msg Message
 
 	wireObs, reporter := c.outboundWireObserver()
 	if wireObs != nil {
-		wireFrame = e.captureWireFrame(bufs)
+		wireFrame = e.captureWireFrame(bufs, c.cfg.Load().wireObserverBufferLimit)
 
 		if release = reporter.WireReportScope(e.socketID()); release != nil {
 			defer func() {

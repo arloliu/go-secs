@@ -100,6 +100,16 @@ func TestConnectionConfig_WithSenderQueueSize(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestConnectionConfig_WithWireObserverBufferLimit(t *testing.T) {
+	c := DefaultConnectionConfig()
+	require.Equal(t, 512<<10, c.wireObserverBufferLimit)
+
+	require.NoError(t, c.apply(WithWireObserverBufferLimit(0)))
+	require.Zero(t, c.wireObserverBufferLimit)
+
+	require.Error(t, c.apply(WithWireObserverBufferLimit(-1)))
+}
+
 func TestConnectionConfig_WithCloseTimeout(t *testing.T) {
 	c := DefaultConnectionConfig()
 	require.NoError(t, c.apply(WithCloseTimeout(5*time.Second)))

@@ -114,24 +114,29 @@ func (c *connection) outboundWireObserver() (func(WireEvent), wireReporter) {
 }
 
 // captureWireFrame copies the frame held by bufs into this epoch's scratch buffer and returns it.
+// A frame larger than limit goes into a buffer of its own, which nothing keeps.
 // The caller holds e.writeMu, which guards the scratch buffer,
 // and calls it before handing bufs to the transport, because the write consumes bufs as it goes.
 //
-// The scratch buffer grows to the largest frame this generation has written with an observer installed,
+// The scratch buffer grows to the largest frame within limit that this generation has written with an observer installed,
 // and is reused after that,
 // so observation adds no allocation per frame once warm;
 // it is released with the epoch when the generation ends.
-func (e *epoch) captureWireFrame(bufs net.Buffers) []byte {
+func (e *epoch) captureWireFrame(bufs net.Buffers, limit int) []byte {
 	n := 0
 	for _, b := range bufs {
 		n += len(b)
 	}
 
-	if cap(e.wireScratch) < n {
-		e.wireScratch = make([]byte, n)
+	frame := e.wireScratch
+	if cap(frame) < n {
+		frame = make([]byte, n)
+		if n <= limit {
+			e.wireScratch = frame
+		}
 	}
 
-	frame := e.wireScratch[:n]
+	frame = frame[:n]
 	off := 0
 	for _, b := range bufs {
 		off += copy(frame[off:], b)
