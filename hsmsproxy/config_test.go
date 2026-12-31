@@ -3,6 +3,7 @@ package hsmsproxy
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/arloliu/go-secs/hsmsproxy/internal/testpeer"
 	"github.com/arloliu/go-secs/v2/hsms"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
 
 func writeFile(t *testing.T, content string) string {
@@ -50,6 +52,54 @@ func TestDefaultConfig(t *testing.T) {
 
 	// The largest message has to fit; the limit in the tag cannot name the constant.
 	require.EqualValues(t, 16777219, hsms.MaxMessageSize+4)
+}
+
+// The README shows a file with every setting and its default.
+func TestLoadFile_README(t *testing.T) {
+	t.Parallel()
+
+	readme, err := os.ReadFile("README.md")
+	require.NoError(t, err)
+
+	for block := range strings.SplitSeq(string(readme), "```yaml\n") {
+		block, _, _ = strings.Cut(block, "```")
+		if !strings.HasPrefix(block, "listen:") {
+			continue
+		}
+
+		got, err := LoadFile(writeFile(t, block))
+		require.NoError(t, err)
+
+		want := DefaultConfig()
+		want.AllowedTargets = []string{"10.0.0.0/8"}
+		require.Equal(t, want, got)
+
+		var file, all map[string]any
+		require.NoError(t, yaml.Unmarshal([]byte(block), &file))
+		data, err := yaml.Marshal(want)
+		require.NoError(t, err)
+		require.NoError(t, yaml.Unmarshal(data, &all))
+		require.ElementsMatch(t, keys("", all), keys("", file), "every setting is shown")
+
+		return
+	}
+
+	require.Fail(t, "the README shows no file")
+}
+
+// keys returns the names of all settings in a file, with the names of their groups.
+func keys(prefix string, settings map[string]any) []string {
+	var names []string
+
+	for name, value := range settings {
+		if group, ok := value.(map[string]any); ok {
+			names = append(names, keys(prefix+name+".", group)...)
+		} else {
+			names = append(names, prefix+name)
+		}
+	}
+
+	return names
 }
 
 func TestLoadFile(t *testing.T) {
