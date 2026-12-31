@@ -90,6 +90,10 @@ func (q *queues) drop(m *message) {
 		} else {
 			q.waiting[m.ID()] = others
 		}
+
+		if len(q.waiting) == 0 {
+			q.waiting = nil // a map never shrinks, and this one may have held a long queue
+		}
 	}
 }
 
