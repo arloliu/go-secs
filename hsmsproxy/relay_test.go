@@ -218,6 +218,10 @@ func TestReply_AfterItsClientHasGone(t *testing.T) {
 	client = h.connect(equipment.addr)
 	client.Select(t)
 	require.Equal(t, event(6), client.Next(t, testpeer.Data))
+
+	// The next line that ends a leg counts the lost reply, and a loss is a warning whatever the cause.
+	require.NoError(t, client.Close())
+	h.log.Await(t, 1, "leg ended", "leg", "client", "level", "WARN", "dropped", "1")
 }
 
 // What a client sent before it left still reaches the equipment.
