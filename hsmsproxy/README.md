@@ -204,3 +204,16 @@ defer p.Close()
 ```
 
 It is not meant for production: a proxy inside the client's process ends with it.
+
+## Build from source
+
+In the module's directory of a go-secs checkout:
+
+```sh
+make build                            # dist/hsmsproxy, a static binary
+make build GOOS=linux GOARCH=arm64    # for another platform
+make test                             # the tests, with the race detector
+make help                             # every target
+```
+
+`go version -m dist/hsmsproxy` shows the commit and the go-secs version that a binary was built from.

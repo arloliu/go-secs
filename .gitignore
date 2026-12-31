@@ -15,6 +15,7 @@ tmp/
 
 
 tools/gemgen/gemgen
+/hsmsproxy/dist/
 
 # Local Go workspace for the nested modules (never committed)
 go.work

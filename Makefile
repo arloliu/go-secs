@@ -190,23 +190,19 @@ update-pkg-cache-tracepack: ## Prime the Go module proxy with the latest tracepa
 # tags hsmsproxy/vX.Y.Z. Like tracepack/ it is out of reach of the root targets,
 # uses the go.work of `make work` for local development, and has a *-consumer
 # target that must pass before any hsmsproxy/ tag.
+# The recipes are in hsmsproxy/Makefile, which also builds the service.
 HSMSPROXY_DIR         := hsmsproxy
 HSMSPROXY_MODULE_PATH := $(shell cd $(HSMSPROXY_DIR) && GOWORK=off go list -m 2>/dev/null)
 HSMSPROXY_LATEST_TAG  := $(shell git describe --tags --abbrev=0 --match 'hsmsproxy/v[0-9]*' 2>/dev/null)
 
 lint-hsmsproxy: ## Run the pinned linter against hsmsproxy/ (root .golangci.yaml)
-	@printf "Run hsmsproxy linter...\n"
-	@cd $(HSMSPROXY_DIR) && $(GOLANGCI) run --config ../.golangci.yaml ./...
+	@$(MAKE) --no-print-directory -C $(HSMSPROXY_DIR) lint
 
 test-hsmsproxy: ## Run hsmsproxy's tests with -race
-	@printf "Run hsmsproxy tests...\n"
-	@cd $(HSMSPROXY_DIR) && CGO_ENABLED=1 go test ./... -timeout=$(TEST_TIMEOUT) $(VERBOSE_TAG) -race
+	@$(MAKE) --no-print-directory -C $(HSMSPROXY_DIR) test
 
 check-hsmsproxy-consumer: ## Consumer view of hsmsproxy/: GOWORK=off, tidy go.mod, build, -race tests (pre-tag gate)
-	@printf "Check hsmsproxy as a consumer (GOWORK=off)...\n"
-	@cd $(HSMSPROXY_DIR) && GOWORK=off go mod tidy -diff
-	@cd $(HSMSPROXY_DIR) && GOWORK=off go build ./...
-	@cd $(HSMSPROXY_DIR) && GOWORK=off CGO_ENABLED=1 go test ./... -timeout=$(TEST_TIMEOUT) $(VERBOSE_TAG) -race
+	@$(MAKE) --no-print-directory -C $(HSMSPROXY_DIR) check-consumer
 
 update-pkg-cache-hsmsproxy: ## Prime the Go module proxy with the latest hsmsproxy/vX.Y.Z tag
 	@printf "Priming module proxy cache for $(HSMSPROXY_MODULE_PATH)@$(HSMSPROXY_LATEST_TAG:hsmsproxy/%=%)...\n"
