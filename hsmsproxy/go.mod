@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/arloliu/fuda v1.7.1
-	github.com/arloliu/go-secs/v2 v2.8.0
+	github.com/arloliu/go-secs/v2 v2.8.1-0.20261231033609-03fd510115b0
 	github.com/arloliu/oomori v1.0.0
 	github.com/stretchr/testify v1.12.1
 	gopkg.in/yaml.v3 v3.0.1

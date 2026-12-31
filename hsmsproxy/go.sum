@@ -1,7 +1,7 @@
 github.com/arloliu/fuda v1.7.1 h1:JNUZWF9gJpvfhmN7tKHhJKB5/xVF0ZKTw2/CHAYi++Q=
 github.com/arloliu/fuda v1.7.1/go.mod h1:9GHefXjpnFRMFNwKgT8OmBJfbfmGx7Aaxj4p3/ipbEg=
-github.com/arloliu/go-secs/v2 v2.8.0 h1:gkBY7QQsCBDNWqp98arnSCUdcjSFpRiKLZo6Vddl7iE=
-github.com/arloliu/go-secs/v2 v2.8.0/go.mod h1:SEbNIic8oZ6zb0EW/ldiw7gfQNPgePSDqpZITKHqiHA=
+github.com/arloliu/go-secs/v2 v2.8.1-0.20261231033609-03fd510115b0 h1:FBSoHnDn/MTjyt1sSaMU1ViVHgq7SU2u0eTVHxBiYGY=
+github.com/arloliu/go-secs/v2 v2.8.1-0.20261231033609-03fd510115b0/go.mod h1:SEbNIic8oZ6zb0EW/ldiw7gfQNPgePSDqpZITKHqiHA=
 github.com/arloliu/oomori v1.0.0 h1:K57LvG8/BMYn+RG3861+hEOWSf00u3Sk3rSNSoJqx4M=
 github.com/arloliu/oomori v1.0.0/go.mod h1:ZIDVja8tZYB+65jFKh1UoYsyiuFJgsm5Qw6NV7dqfUg=
 github.com/gabriel-vasile/mimetype v1.4.12 h1:e9hWvmLYvtp846tLHam2o++qitpguFiYCKbn0w9jyqw=
