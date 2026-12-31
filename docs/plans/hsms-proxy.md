@@ -1,11 +1,11 @@
 # HSMS proxy: keep the equipment link up while the client restarts
 
-Status: active (2026-12-31) — phase 1 is merged, phases 2 and 3 are under way.
+Status: active (2026-12-31) — phases 1 and 2 are merged, phase 3 is under way.
 
 | Phase | Content | State |
 |---|---|---|
 | 1 | go-secs: a data message no longer answers a control request, and never precedes the `Select.rsp` (§6) | done, #73 |
-| 2 | go-secs: the client option `hsmsss.WithProxy` (§6) | in-progress |
+| 2 | go-secs: the client option `hsmsss.WithProxy` (§6) | done, #76 |
 | 3 | The proxy, as the nested module `hsmsproxy/`: a package and a service, with build, CI and document wiring (§3–§5, §8) | in-progress |
 | 4 | Pilot with real equipment (§10) | pending |
 
