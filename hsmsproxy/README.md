@@ -218,4 +218,6 @@ make test                             # the tests, with the race detector
 make help                             # every target
 ```
 
-`go version -m dist/hsmsproxy` shows the commit and the go-secs version that a binary was built from.
+A build uses the go-secs version that `go.mod` names.
+In a checkout with a `go.work`, which is for development, it uses the go-secs of that checkout; `GOWORK=off make build` does not.
+`go version -m dist/hsmsproxy` shows which one a binary has.
