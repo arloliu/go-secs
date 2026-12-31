@@ -188,8 +188,9 @@ Raise the limit only if messages larger than it are frequent: the proxy then pas
 | `client refused` | with `status` and `reason` |
 | `dial failed` | the equipment could not be reached |
 
-A connection that the proxy itself ended because the client stayed away is a warning;
-one that it ended because of `queueSize` or memory is an error.
+A connection that the proxy itself ended because the client stayed away is a warning.
+So is any end that lost messages.
+A connection that the proxy ended because of `queueSize` or memory is an error.
 
 ## Test a client program
 

@@ -364,10 +364,10 @@ func (l *link) finish(g *leg) {
 
 	var level slog.Level
 
-	switch g.why {
-	case endedByQueue, endedByMemory:
+	switch {
+	case g.why == endedByQueue, g.why == endedByMemory:
 		level = slog.LevelError
-	case endedByAbsence:
+	case g.why == endedByAbsence, dropped > 0:
 		level = slog.LevelWarn
 	default:
 		level = slog.LevelInfo
@@ -376,7 +376,7 @@ func (l *link) finish(g *leg) {
 	control := g.conn.ControlMetrics()
 	g.log.Log(context.Background(), level, "leg ended",
 		"cause", reason,
-		"duration", time.Since(g.started),
+		"duration", time.Since(g.started).Round(time.Millisecond).String(), // slog's JSON has a time.Duration in nanoseconds
 		"rejects_sent", control.RejectSentCount(),
 		"rejects_received", control.RejectRecvCount(),
 		"sent_again", again,

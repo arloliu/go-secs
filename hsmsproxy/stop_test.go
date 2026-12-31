@@ -353,9 +353,12 @@ func TestLog_Cause(t *testing.T) {
 			line := h.log.Await(t, 1, "leg ended", "leg", tt.leg)[0]
 			require.Contains(t, line["cause"], tt.cause)
 			require.Equal(t, equipment.addr, line["target"])
-			require.NotNil(t, line["duration"])
+			require.Regexp(t, `^[0-9.]+m?s$`, line["duration"])
 
-			if tt.leg == "equipment" {
+			if tt.leg == "client" {
+				require.Equal(t, "INFO", line["level"])
+			} else {
+				require.Equal(t, "WARN", line["level"], "the event that has no answer is lost")
 				require.EqualValues(t, 1, line["rejects_received"])
 				require.EqualValues(t, 0, line["rejects_sent"])
 				h.log.Await(t, 1, "leg ended", "leg", "client", "cause", tt.also)
