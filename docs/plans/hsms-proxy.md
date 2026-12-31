@@ -1,12 +1,12 @@
 # HSMS proxy: keep the equipment link up while the client restarts
 
-Status: active (2026-12-31) — phase 1 is merged, phase 2 is under way.
+Status: active (2026-12-31) — phase 1 is merged, phases 2 and 3 are under way.
 
 | Phase | Content | State |
 |---|---|---|
 | 1 | go-secs: a data message no longer answers a control request, and never precedes the `Select.rsp` (§6) | done, #73 |
 | 2 | go-secs: the client option `hsmsss.WithProxy` (§6) | in-progress |
-| 3 | The proxy, as the nested module `hsmsproxy/`: a package and a service, with build, CI and document wiring (§3–§5, §8) | pending |
+| 3 | The proxy, as the nested module `hsmsproxy/`: a package and a service, with build, CI and document wiring (§3–§5, §8) | in-progress |
 | 4 | Pilot with real equipment (§10) | pending |
 
 ## 1. Purpose
@@ -599,9 +599,11 @@ The library's dependencies stay as they are.
 |---|---|
 | `cmd/hsmsproxy/main.go` | `-config` flag, logger (`log/slog`, JSON to stderr), listener, signals |
 | `config.go` | the settings struct with its `fuda` tags, `DefaultConfig`, `LoadFile`, the check for unknown keys |
-| `proxy.go` | `New`, `Serve`, `Close`, the HTTP handler, the map of links, rules 1, 10 and 11 |
+| `proxy.go` | `New`, `Serve`, `Close`, the HTTP handler, the map of links, rules 1 and 10 |
+| `memory.go` | rule 11 |
 | `leg.go` | socket wrapper, one-shot dialer and listener, options of a leg |
 | `link.go` | the state and rules of §3 |
+| `queue.go` | the two queues of an equipment leg |
 | `README.md`, `CHANGELOG.md` | use, settings, §4 for operators, the embedded proxy for tests |
 
 The whole public API of the package:
