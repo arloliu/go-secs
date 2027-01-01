@@ -217,22 +217,29 @@ func TestAllowedTargets_HostName(t *testing.T) {
 	require.Len(t, equipment.conns, 1)
 }
 
-// silent starts an equipment that accepts the connection and answers the Select.req only once answer is closed.
+// silent starts an equipment that accepts the connection and answers the Select.req only once answer is called.
 func silent(t *testing.T) (equipment *scripted, answer func()) {
+	t.Helper()
+
+	return blocksOn(t, testpeer.SelectReq)
+}
+
+// blocksOn starts an equipment that stops at a frame of the given kind, and reads nothing behind it, until release is called.
+func blocksOn(t *testing.T, sType byte) (equipment *scripted, release func()) {
 	t.Helper()
 
 	gate := make(chan struct{})
 	equipment = newScripted(t, func(_ *testpeer.Raw, f testpeer.Frame) bool {
-		if f.SType() == testpeer.SelectReq {
+		if f.SType() == sType {
 			<-gate
 		}
 
 		return false
 	})
-	answer = sync.OnceFunc(func() { close(gate) })
-	t.Cleanup(answer) // before the equipment waits for its goroutines
+	release = sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(release) // before the equipment waits for its goroutines
 
-	return equipment, answer
+	return equipment, release
 }
 
 // A client may wait longer than requestTimeout, which is for sending the request and taking the answer.
@@ -286,12 +293,7 @@ func TestWaiting_ImpatientClient(t *testing.T) {
 	client := testpeer.Connect(t, h.addr, equipment.addr)
 	receive(t, equipment.conns, "connection to the equipment")
 	require.NoError(t, client.Close())
-	h.eventually("client gone", func() bool {
-		gone := false
-		h.read(equipment.addr, func(l *link) { gone = l.waiting == nil })
-
-		return gone
-	})
+	h.until(equipment.addr, "client gone", func(l *link) bool { return l.waiting == nil })
 
 	answer()
 	h.connect(equipment.addr).Select(t)
@@ -346,12 +348,12 @@ func TestWaiting_UselessClientGetsNoMessage(t *testing.T) {
 			if held != nil {
 				held.wait()
 				require.NoError(t, client.Close())
-				require.NoError(t, peer.Send(testpeer.NewData(1, 6, 11, 77)))
+				require.NoError(t, peer.Send(notice(77)))
 				held.open()
 			} else {
 				status, reason := client.Answer(t)
 				require.Zero(t, status, reason)
-				require.NoError(t, peer.Send(testpeer.NewData(1, 6, 11, 77)))
+				require.NoError(t, peer.Send(notice(77)))
 			}
 
 			h.log.Await(t, 1, "leg ended", "leg", "client")
@@ -377,13 +379,11 @@ func TestReady_SelectRspComesFirst(t *testing.T) {
 	equipment := newScripted(t, nil)
 	h := newHarness(t)
 
-	client := h.connect(equipment.addr)
-	peer := receive(t, equipment.conns, "connection to the equipment")
-	client.Select(t)
+	client, peer := h.pair(equipment)
 
 	for i := range uint32(200) {
 		h.disconnect(equipment.addr, client)
-		require.NoError(t, peer.Send(testpeer.NewData(1, 6, 11, i)))
+		require.NoError(t, peer.Send(notice(i)))
 
 		client = h.connect(equipment.addr)
 		client.Select(t) // fails if anything comes before the response
@@ -395,18 +395,12 @@ func TestReady_SelectRspComesFirst(t *testing.T) {
 func TestReady_RequestBehindTheSelect(t *testing.T) {
 	t.Parallel()
 
-	equipment := newScripted(t, func(r *testpeer.Raw, f testpeer.Frame) bool {
-		if f.Is(1, 1) {
-			_ = r.Send(f.Reply())
-		}
-
-		return false
-	})
+	equipment := newScripted(t, answering)
 	h := newHarness(t)
 
 	for i := range uint32(200) {
 		client := h.connect(equipment.addr)
-		require.NoError(t, client.Send(testpeer.NewFrame(testpeer.SelectReq, 1), testpeer.NewData(1, 0x81, 1, i)))
+		require.NoError(t, client.Send(testpeer.NewFrame(testpeer.SelectReq, 1), request(i)))
 		require.Equal(t, i, client.Next(t, testpeer.Data).ID())
 		h.disconnect(equipment.addr, client)
 	}
@@ -543,9 +537,7 @@ func TestSettings_OfALaterClient(t *testing.T) {
 	equipment := newScripted(t, nil)
 	h := newHarness(t)
 
-	first := h.connect(equipment.addr, "Hsms-T6: 7s")
-	peer := receive(t, equipment.conns, "connection to the equipment")
-	first.Select(t)
+	first, peer := h.pair(equipment, "Hsms-T6: 7s")
 
 	inUse := func() (s settings) {
 		h.read(equipment.addr, func(l *link) { s = l.equipment.settings })

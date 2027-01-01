@@ -92,12 +92,7 @@ func TestMemory(t *testing.T) {
 		client, peer := h.pair(equipment)
 		h.disconnect(equipment.addr, client)
 		require.NoError(t, peer.Send(event(1, make([]byte, size)...)))
-		h.eventually("event queued", func() bool {
-			n := 0
-			h.read(equipment.addr, func(l *link) { n = int(l.equipment.bytes) })
-
-			return n > size
-		})
+		h.until(equipment.addr, "event queued", func(l *link) bool { return l.equipment.bytes > int64(size) })
 		targets = append(targets, equipment.addr)
 	}
 
@@ -176,12 +171,7 @@ func TestMemory_QueueShrinksMeanwhile(t *testing.T) {
 				require.NoError(t, client.Send(m.Reply()))
 				receive(t, equipment.data, "reply")
 			}
-			h.eventually("queue shorter", func() bool {
-				n := 0
-				h.read(equipment.addr, func(l *link) { n = l.equipment.len() })
-
-				return n == left
-			})
+			h.until(equipment.addr, "queue shorter", func(l *link) bool { return l.equipment.len() == left })
 			held.open()
 			h.eventually("another check", func() bool {
 				guard.mu.Lock()
@@ -189,7 +179,8 @@ func TestMemory_QueueShrinksMeanwhile(t *testing.T) {
 
 				return guard.levels > checks
 			})
-			require.Len(t, h.log.Lines("leg ended", "leg", "equipment", "cause", endedByMemory), ended)
+			h.log.Await(t, ended, "leg ended", "leg", "equipment", "cause", endedByMemory) // logged after the leg has closed
+			require.Len(t, h.log.Lines("leg ended", "leg", "equipment"), ended)
 		})
 	}
 }

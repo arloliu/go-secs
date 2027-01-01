@@ -41,15 +41,6 @@ func command(t *testing.T, args ...string) (cmd *exec.Cmd, stdout *bytes.Buffer,
 	return cmd, stdout, log
 }
 
-func configFile(t *testing.T, content string) string {
-	t.Helper()
-
-	path := filepath.Join(t.TempDir(), "proxy.yaml")
-	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
-
-	return path
-}
-
 func exitStatus(t *testing.T, err error) int {
 	t.Helper()
 
@@ -73,7 +64,7 @@ func TestService(t *testing.T) {
 		t.Run(signal.String(), func(t *testing.T) {
 			t.Parallel()
 
-			cmd, stdout, log := command(t, "-config", configFile(t, "listen: 127.0.0.1:0\nallowedTargets: [127.0.0.1/32]\n"))
+			cmd, stdout, log := command(t, "-config", testpeer.ConfigFile(t, "listen: 127.0.0.1:0\nallowedTargets: [127.0.0.1/32]\n"))
 			require.NoError(t, cmd.Start())
 
 			address := fmt.Sprint(log.Await(t, 1, "listening")[0]["address"])
@@ -110,7 +101,7 @@ func TestService_DoesNotStart(t *testing.T) {
 
 			path := filepath.Join(t.TempDir(), "missing.yaml")
 			if tt.config != "" {
-				path = configFile(t, tt.config)
+				path = testpeer.ConfigFile(t, tt.config)
 			}
 
 			cmd, stdout, log := command(t, "-config", path)

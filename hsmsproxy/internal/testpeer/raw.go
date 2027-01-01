@@ -4,10 +4,10 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/binary"
-	"errors"
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -55,11 +55,6 @@ func (f Frame) SType() byte { return f[5] }
 
 // ID returns the System Bytes.
 func (f Frame) ID() uint32 { return binary.BigEndian.Uint32(f[6:10]) }
-
-// Is reports whether the frame is a data message with the given stream and function.
-func (f Frame) Is(stream, function byte) bool {
-	return f.SType() == Data && f[2]&0x7f == stream && f[3] == function
-}
 
 // Asks reports whether the frame is a data message that asks for a reply.
 func (f Frame) Asks() bool { return f.SType() == Data && f[2]&0x80 != 0 }
@@ -120,8 +115,7 @@ func (r *Raw) Closed(t testing.TB) []Frame {
 	for {
 		f, err := r.Receive()
 		if err != nil {
-			var timeout net.Error
-			require.False(t, asTimeout(err, &timeout), "the socket is still open")
+			require.NotErrorIs(t, err, os.ErrDeadlineExceeded, "the socket is still open")
 
 			return frames
 		}
@@ -236,9 +230,7 @@ func (r *Raw) Answer(t testing.TB) (int, string) {
 	t.Helper()
 
 	status, reason, err := r.ReadAnswer()
-
-	var timeout net.Error
-	require.False(t, errors.As(err, &timeout) && timeout.Timeout(), "no answer")
+	require.NotErrorIs(t, err, os.ErrDeadlineExceeded, "no answer")
 
 	return status, reason
 }
@@ -292,8 +284,4 @@ func (r *Raw) Select(t testing.TB) {
 	f, err := r.Receive()
 	require.NoError(t, err)
 	require.Equal(t, NewFrame(SelectRsp, 1), f)
-}
-
-func asTimeout(err error, target *net.Error) bool {
-	return errors.As(err, target) && (*target).Timeout()
 }

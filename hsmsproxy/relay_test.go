@@ -242,12 +242,7 @@ func TestReply_AfterItsClientHasGone(t *testing.T) {
 	h.disconnect(equipment.addr, client)
 
 	require.NoError(t, peer.Send(request(5).Reply(), event(6)))
-	h.eventually("both messages taken", func() bool {
-		n := 0
-		h.read(equipment.addr, func(l *link) { n = l.equipment.held.Len() + l.equipment.dropped })
-
-		return n == 2
-	})
+	h.until(equipment.addr, "both messages taken", func(l *link) bool { return l.equipment.held.Len()+l.equipment.dropped == 2 })
 	client = h.connect(equipment.addr)
 	client.Select(t)
 	require.Equal(t, event(6), client.Next(t, testpeer.Data))
@@ -267,12 +262,7 @@ func TestRequest_AfterItsClientHasGone(t *testing.T) {
 	held := h.hold(atPicked, false)
 	require.NoError(t, client.Send(request(5), request(6)))
 	held.wait()
-	h.eventually("both requests queued", func() bool {
-		n := 0
-		h.read(equipment.addr, func(l *link) { n = l.equipment.out.Len() })
-
-		return n == 2
-	})
+	h.until(equipment.addr, "both requests queued", func(l *link) bool { return l.equipment.out.Len() == 2 })
 	h.disconnect(equipment.addr, client)
 	held.open()
 
@@ -464,16 +454,7 @@ func TestEquipment_StopsReading(t *testing.T) {
 
 	const writeTimeout = time.Second
 
-	block := make(chan struct{})
-	equipment := newScripted(t, func(_ *testpeer.Raw, f testpeer.Frame) bool {
-		if f.SType() == testpeer.Data {
-			<-block
-		}
-
-		return false
-	})
-	t.Cleanup(func() { close(block) })
-
+	equipment, _ := blocksOn(t, testpeer.Data)
 	h := newHarness(t, func(cfg *Config) {
 		cfg.Equipment.WriteTimeout = writeTimeout
 		cfg.QueueSize = 100 << 20
@@ -702,13 +683,8 @@ func TestQueueSize(t *testing.T) {
 	one, other := newScripted(t, nil), newScripted(t, nil)
 	client, peer := h.pair(one)
 	_, otherPeer := h.pair(other)
-	queued := func(target string, want int) {
-		h.eventually("bytes in the queues", func() bool {
-			n := 0
-			h.read(target, func(l *link) { n = int(l.equipment.bytes) })
-
-			return n == want
-		})
+	queued := func(target string, want int64) {
+		h.until(target, "bytes in the queues", func(l *link) bool { return l.equipment.bytes == want })
 	}
 
 	require.NoError(t, otherPeer.Send(event(1, make([]byte, part)...)))
@@ -849,17 +825,9 @@ func TestSettings_CountOnceTheClientIsReady(t *testing.T) {
 			held.wait()
 
 			other := testpeer.Connect(t, h.addr, equipment.addr, "Hsms-Max-Client-Away: "+away, "Hsms-Resend-Unanswered: false")
-			waiting := func(want bool) func() bool {
-				return func() bool {
-					got := false
-					h.read(equipment.addr, func(l *link) { got = l.waiting != nil })
-
-					return got == want
-				}
-			}
-			h.eventually("other client waits", waiting(true))
+			h.until(equipment.addr, "other client waits", func(l *link) bool { return l.waiting != nil })
 			require.NoError(t, other.Close())
-			h.eventually("other client gone", waiting(false))
+			h.until(equipment.addr, "other client gone", func(l *link) bool { return l.waiting == nil })
 			held.open()
 
 			// The event was kept for the next client, and the absence ends when the first client had asked for.
@@ -896,11 +864,7 @@ func TestEquipment_OneConnectionAtATime(t *testing.T) {
 	h.endLeg(equipment.addr, false)
 	held.wait()
 	next := testpeer.Connect(t, h.addr, equipment.addr)
-	h.eventually("client waits", func() (waits bool) {
-		h.read(equipment.addr, func(l *link) { waits = l.waiting != nil })
-
-		return waits
-	})
+	h.until(equipment.addr, "client waits", func(l *link) bool { return l.waiting != nil })
 	require.Never(t, func() bool { return len(equipment.conns) > 1 }, 100*time.Millisecond, 5*time.Millisecond, "a second connection")
 	held.open()
 	status, reason := next.Answer(t)

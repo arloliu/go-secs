@@ -12,18 +12,13 @@ import (
 )
 
 // stopWhileHeld stops the proxy, which has to wait for the goroutine that is held.
-func stopWhileHeld(t *testing.T, h *harness, target string, held *gate) {
+func stopWhileHeld(t *testing.T, h *harness, held *gate) {
 	t.Helper()
 
 	stopped := make(chan error, 1)
 	go func() { stopped <- h.Close() }()
 
-	h.eventually("stop has begun", func() bool {
-		begun := false
-		h.read(target, func(l *link) { begun = l.stopped })
-
-		return begun
-	})
+	h.eventually("stop", h.stopping)
 
 	select {
 	case <-stopped:
@@ -94,7 +89,7 @@ func TestLegs_HeldAtEachPoint(t *testing.T) {
 			}
 			h.endLeg(equipment.addr, false)
 		default:
-			stopWhileHeld(t, h, equipment.addr, held)
+			stopWhileHeld(t, h, held)
 
 			return
 		}
@@ -206,9 +201,7 @@ func TestLegs_LastWriteNotBooked(t *testing.T) {
 
 			equipment := newScripted(t, answering)
 			h := newHarness(t, func(cfg *Config) { cfg.ResendUnanswered = tt.resend })
-			first := h.connect(equipment.addr)
-			first.Select(t)
-			peer := receive(t, equipment.up, "connection to the equipment")
+			first, peer := h.pair(equipment)
 			held := h.hold(atWritten, true)
 
 			m := notice(77)
@@ -248,9 +241,7 @@ func TestLegs_CallbackOutlivesClose(t *testing.T) {
 
 	equipment := newScripted(t, nil)
 	h := newHarness(t, func(cfg *Config) { cfg.CloseTimeout = 100 * time.Millisecond })
-	first := h.connect(equipment.addr)
-	first.Select(t)
-	peer := receive(t, equipment.up, "connection to the equipment")
+	first, peer := h.pair(equipment)
 	require.NoError(t, peer.Send(event(77)))
 	held := h.hold(atDeliver, true, function(6, 12))
 	require.NoError(t, first.Send(first.Next(t, testpeer.Data).Reply(1)))
@@ -265,12 +256,7 @@ func TestLegs_CallbackOutlivesClose(t *testing.T) {
 	held.open()
 
 	// The late reply is dropped before this one passes, because the leg of the next client is the only one that can answer.
-	h.eventually("late reply dropped", func() bool {
-		dropped := 0
-		h.read(equipment.addr, func(l *link) { dropped = l.equipment.dropped })
-
-		return dropped == 1
-	})
+	h.until(equipment.addr, "late reply dropped", func(l *link) bool { return l.equipment.dropped == 1 })
 	require.NoError(t, next.Send(again.Reply(2)))
 	require.Equal(t, event(77).Reply(2), receive(t, equipment.data, "reply").Frame)
 	require.Empty(t, equipment.data)
@@ -283,9 +269,7 @@ func TestLegs_LateReplyAfterTheEquipmentWasReplaced(t *testing.T) {
 
 	equipment := newScripted(t, nil)
 	h := newHarness(t, func(cfg *Config) { cfg.CloseTimeout = 100 * time.Millisecond })
-	first := h.connect(equipment.addr)
-	first.Select(t)
-	peer := receive(t, equipment.up, "connection to the equipment")
+	first, peer := h.pair(equipment)
 	require.NoError(t, peer.Send(event(77)))
 	held := h.hold(atDeliver, true, function(6, 12))
 	require.NoError(t, first.Send(first.Next(t, testpeer.Data).Reply(1)))
