@@ -5,10 +5,31 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.9.0] - 2027-01-01
+
+An active connection can reach its equipment through an HSMS proxy,
+which keeps the link to the equipment up while the client restarts.
+The release also fixes four races around Select, Deselect, replies and `Close`.
+
+The public API only gains additions.
+
+### Upgrade notes
+
+- `hsms`: a connection with a wire observer now allocates a buffer for each outbound frame over 512 KiB,
+  instead of keeping one of that size.
+  Raise the limit with `hsms.WithWireObserverBufferLimit` if the connection sends such frames often.
+- `hsms`: an application that relays messages with `ForwardDataMessage` now receives replies in its data handlers
+  that used to end a control request with the same System Bytes; see Fixed.
+- From 2.9.0-rc1: `NewConfig` with `hsmsss.WithProxy` refuses a host of the equipment that is empty
+  or contains a space or a control character.
+  Such a host failed at each dial before, and a connection opened in the background tried again without end.
 
 ### Added
 
+- `hsmsss.WithProxy` connects an active connection to its equipment through an HSMS proxy.
+  The connection names the equipment to the proxy with an HTTP `CONNECT` on every dial, and speaks HSMS on the same socket after a `200`.
+  `hsmsss.ProxySettings` can send timers, linktest values and limits for the proxy's side of the link.
+  The proxy is the module `github.com/arloliu/go-secs/hsmsproxy` in this repository, which has its own versions.
 - `hsms.WithWireObserverBufferLimit` sets the largest buffer that a link keeps for the outbound frames it hands to a wire observer.
   The default is 512 KiB.
 
@@ -16,21 +37,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `hsms`: a link with a wire observer no longer keeps a buffer of the size of the largest frame it has sent.
   One large message, such as a recipe of 8 MB, used to hold that much memory until the link ended.
-  An outbound frame over the limit now costs one allocation of its size each time.
-- `hsmsss.WithProxy`: `NewConfig` refuses a host of the equipment that is empty or contains a space or a control character.
-  In 2.9.0-rc1 such a host failed at each dial, and a connection opened in the background tried again without end.
-
-## [2.9.0-rc1] - 2026-12-31
-
-Release candidate for v2.9.0, for testing `hsmsss.WithProxy` before the final release.
-The public API only gains additions.
-
-### Added
-
-- `hsmsss.WithProxy` connects an active connection to its equipment through an HSMS proxy,
-  which keeps the link to the equipment up while the client restarts.
-  The connection names the equipment to the proxy with an HTTP `CONNECT` on every dial, and speaks HSMS on the same socket after a `200`.
-  `hsmsss.ProxySettings` can send timers, linktest values and limits for the proxy's side of the link.
 
 ### Fixed
 
@@ -51,6 +57,12 @@ The public API only gains additions.
   When the link came up while `Close` was running, for example because a peer connected to a passive endpoint at that moment,
   the link was closed but `State()` kept reporting NotSelected, or Selected for SECS-I, until the next `Open`.
   The same could happen with a custom transport whose `Start` returned an error after it had reported TCP-up on a reconnect.
+
+## [2.9.0-rc1] - 2026-12-31
+
+Release candidate for v2.9.0, for testing `hsmsss.WithProxy` before the final release.
+It has the changes of 2.9.0 except `hsms.WithWireObserverBufferLimit` with the smaller buffer,
+and the check of the equipment's host in `NewConfig`.
 
 ## [2.8.0] - 2026-10-24
 
@@ -2152,6 +2164,7 @@ release's fuzz work were closed out.
   Deselect.req / Deselect.rsp / Separate.req are now honoured end-to-end
   and take the session through the documented state transitions.
 
+[2.9.0]: https://github.com/arloliu/go-secs/releases/tag/v2.9.0
 [2.9.0-rc1]: https://github.com/arloliu/go-secs/releases/tag/v2.9.0-rc1
 [2.8.0]: https://github.com/arloliu/go-secs/releases/tag/v2.8.0
 [2.7.0]: https://github.com/arloliu/go-secs/releases/tag/v2.7.0
