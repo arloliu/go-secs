@@ -1,11 +1,11 @@
 # HSMS proxy: several pods behind one address
 
-Status: active (2027-01-02) — approved; phase 1 is under way.
+Status: active (2027-01-02) — approved; phase 2 is under way.
 
 | Phase | Content | State |
 |---|---|---|
-| 1 | go-secs: `hsmsss.WithProxy` follows a redirect (§4) | in-progress |
-| 2 | `hsmsproxy`: a pod asks its peers and redirects the client (§3), with the Kubernetes section of the README (§5) | pending |
+| 1 | go-secs: `hsmsss.WithProxy` follows a redirect (§4) | done |
+| 2 | `hsmsproxy`: a pod asks its peers and redirects the client (§3), with the Kubernetes section of the README (§5) | in-progress |
 | 3 | Trial in a real cluster (§7) | pending |
 
 ## 1. Purpose

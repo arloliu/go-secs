@@ -16,6 +16,10 @@ import (
 // maxProxyAnswer bounds what is read of a proxy's answer: status line, headers and reason together.
 const maxProxyAnswer = 8 << 10
 
+// maxProxyRedirects is how many redirects one dial follows.
+// One is the usual number, and a second one is possible when the link to the equipment ends meanwhile.
+const maxProxyRedirects = 3
+
 // ProxySettings are the settings a client sends to an HSMS proxy with [WithProxy].
 //
 // They apply to the proxy's own link to the equipment, and to what the proxy does while no client is connected.
@@ -59,11 +63,19 @@ type ProxySettings struct {
 // With OpenWaitSelected the timeout should be longer than the proxy's own limits for reaching the equipment.
 // With OpenBackground a shorter one also works, because a later attempt finds the equipment connected.
 //
+// Several proxies can share the address addr, for example behind a load balancer.
+// The one that gets the request can then answer 307 and name the proxy that holds the link to the equipment in the header Hsms-Proxy.
+// The dial goes on at that address, which the client has to be able to reach, with the same request and up to three times.
+// Every other dial, a reconnect included, starts at addr again.
+// The connect timeout covers all of it.
+// With several proxies it always has to be longer than the time they take to ask each other, and should be 2 seconds or more:
+// a client that gives up earlier may never get in.
+//
 // The connection's own timers and linktest options apply to the socket between client and proxy, and are not sent;
 // settings holds the values for the proxy's side.
 // The addresses that [github.com/arloliu/go-secs/v2/hsms.WithSocketObserver] reports are those of the socket to the proxy.
 //
-// The proxy is dialed with the function of [WithDialer], if one is set.
+// Each proxy is dialed with the function of [WithDialer], if one is set.
 // This option is for the active role only: together with [WithPassive] it is a configuration error.
 // So is a host of the equipment that is empty or contains a space or a control character.
 func WithProxy(addr string, settings ProxySettings) Option {
@@ -84,13 +96,19 @@ func WithProxy(addr string, settings ProxySettings) Option {
 	}
 }
 
-// proxyConnect asks the proxy behind conn for a link to target and returns nil once the proxy has answered 200.
+// invalidHost reports whether host is empty or has a character that could end a line or a word of a request.
+func invalidHost(host string) bool {
+	return host == "" || strings.ContainsFunc(host, func(r rune) bool { return r <= ' ' || r == 0x7f })
+}
+
+// proxyConnect asks the proxy behind conn for a link to target.
+// It returns "" once the proxy has answered 200, or the address of the proxy to ask instead.
 //
 // It parses the answer itself, because net/http would be linked into every program that uses this package.
-func proxyConnect(conn io.ReadWriter, target, header string) error {
+func proxyConnect(conn io.ReadWriter, target, header string) (string, error) {
 	request := "CONNECT " + target + " HTTP/1.1\r\nHost: " + target + "\r\n" + header + "\r\n"
 	if _, err := io.WriteString(conn, request); err != nil {
-		return fmt.Errorf("send the CONNECT: %w", err)
+		return "", fmt.Errorf("send the CONNECT: %w", err)
 	}
 
 	limited := &io.LimitedReader{R: conn, N: maxProxyAnswer}
@@ -107,30 +125,49 @@ func proxyConnect(conn io.ReadWriter, target, header string) error {
 
 	line, err := answer.ReadLine()
 	if err != nil {
-		return readError(err)
+		return "", readError(err)
 	}
 
 	proto, status, _ := strings.Cut(line, " ")
 	if proto != "HTTP/1.1" && proto != "HTTP/1.0" {
-		return fmt.Errorf("the answer is not HTTP/1: %.100q", line)
+		return "", fmt.Errorf("the answer is not HTTP/1: %.100q", line)
 	}
 
 	headers, err := answer.ReadMIMEHeader()
 	if err != nil {
-		return readError(err)
+		return "", readError(err)
 	}
 
-	if code, _, _ := strings.Cut(status, " "); code != "200" {
-		return refusal(status, headers, buffered)
+	code, _, _ := strings.Cut(status, " ")
+	if other := headers["Hsms-Proxy"]; code == "307" && len(other) > 0 {
+		return redirect(other)
+	}
+
+	if code != "200" {
+		return "", refusal(status, headers, buffered)
 	}
 
 	// The peer of an active connection sends nothing before the Select.req, so these bytes are not HSMS.
 	// Bytes that arrive later cannot be told from HSMS here, and the connection judges them like those of any peer.
 	if n := buffered.Buffered(); n > 0 {
-		return fmt.Errorf("the 200 is followed by %d unexpected bytes", n)
+		return "", fmt.Errorf("the 200 is followed by %d unexpected bytes", n)
 	}
 
-	return nil
+	return "", nil
+}
+
+// redirect returns the address in the values of an Hsms-Proxy header.
+func redirect(values []string) (string, error) {
+	if len(values) > 1 {
+		return "", errors.New("the redirect names more than one proxy")
+	}
+
+	host, port, err := net.SplitHostPort(values[0])
+	if number, numErr := strconv.ParseUint(port, 10, 16); err != nil || numErr != nil || number == 0 || invalidHost(host) {
+		return "", fmt.Errorf("the redirect to %.100q does not name host:port", values[0])
+	}
+
+	return values[0], nil
 }
 
 // refusal returns the error for an answer other than 200, with the first line of its body as the reason.
@@ -200,14 +237,35 @@ func (c *Config) dialPeer(ctx context.Context, addr string) (net.Conn, error) {
 		return c.dial(ctx, "tcp", addr)
 	}
 
-	conn, err := c.dial(ctx, "tcp", c.proxyAddr)
+	proxy, name := c.proxyAddr, "proxy "+c.proxyAddr
+
+	for range 1 + maxProxyRedirects {
+		conn, other, err := c.dialProxy(ctx, proxy, addr)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+
+		if other == "" {
+			return conn, nil
+		}
+
+		proxy, name = other, "proxy "+c.proxyAddr+": redirected to "+other
+	}
+
+	return nil, fmt.Errorf("%s: not followed after %d redirects", name, maxProxyRedirects)
+}
+
+// dialProxy opens a socket to the peer at addr through the proxy at proxy.
+// It returns the address of another proxy instead, and no socket, if this one redirects to it.
+func (c *Config) dialProxy(ctx context.Context, proxy, addr string) (net.Conn, string, error) {
+	conn, err := c.dial(ctx, "tcp", proxy)
 	if err != nil {
-		return nil, fmt.Errorf("proxy %s: %w", c.proxyAddr, err)
+		return nil, "", err
 	}
 
 	// Reads and writes know nothing of ctx, so its end becomes a deadline that has already passed.
 	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Unix(1, 0)) })
-	err = proxyConnect(conn, addr, c.proxyHeader)
+	other, err := proxyConnect(conn, addr, c.proxyHeader)
 
 	// Even after a 200 the socket is of no use then, because the deadline is set or about to be.
 	// The core compares the error with the context's, so that one is returned instead of the socket's timeout.
@@ -215,11 +273,11 @@ func (c *Config) dialPeer(ctx context.Context, addr string) (net.Conn, error) {
 		err = fmt.Errorf("no answer in time: %w", ctx.Err())
 	}
 
-	if err != nil {
+	if err != nil || other != "" {
 		_ = conn.Close()
 
-		return nil, fmt.Errorf("proxy %s: %w", c.proxyAddr, err)
+		return nil, other, err
 	}
 
-	return conn, nil
+	return conn, "", nil
 }
