@@ -253,8 +253,8 @@ On a link that had already reported `NotSelected` it fires nothing:
 neither the Select nor the Deselect reaches a subscriber, and neither does their cause.
 On a link whose bring-up collapsed into one event, `Selected` is already reported, so the Deselect is reported with its cause.
 If the pair were legal, it would store `Selected` again after the Deselect was answered.
-The `evSelectLost` behind it would then be abandoned,
-because `step` reads `Selected` there as a newer Select that superseded the Deselect,
+The `evSelectLost` behind it would then be ignored,
+because `transition(Selected, evSelectLost)` is illegal too: it reads as a newer Select that superseded the Deselect,
 so the link would stay `Selected`: `evT7Timeout` is illegal from there, and the peer's next Select commit fails its CAS.
 
 The decision rests on the state `step` loaded.
