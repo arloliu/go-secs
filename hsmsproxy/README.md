@@ -65,6 +65,134 @@ The equipment then sees the address of the client, and nobody outside the namesp
 - Do not restart the unit that makes the namespace: systemd also restarts the units that require it, the proxy included.
 - To take an equipment away from the machine, stop the client first and the proxy after it.
 
+### On Kubernetes, with several pods
+
+Several proxies can share the work behind one address.
+A client may reach any of them:
+a proxy that does not have the equipment asks the others, and redirects the client to the one that does.
+
+- **It is not a standby.**
+  The link to an equipment lives in one pod and ends with it.
+- **The equipment has to keep its first connection and refuse a second one.**
+  Two pods can connect to the same equipment at the same moment, or when one of them does not hear from the other.
+  Check it for each type of equipment: open a second connection while the first is Selected, and send a `Select.req` on it.
+  The first has to stay, and the second must not become Selected.
+  A type that fails gets a proxy of its own, in one pod.
+- **Every client has to follow the redirect**, and has to reach the address of each pod, so it runs in the same cluster.
+  With go-secs that needs a version after v2.9.0; update the clients before the second pod starts.
+- **The connect timeout of every client has to be longer than `peers.timeout`**, and should be 2 seconds or more.
+  A client that gives up earlier may never get in.
+- All pods need `peers.address`, or the others do not find what they have.
+
+The module has no container image; `make build` makes a static binary for yours.
+These are the objects for three pods:
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: hsmsproxy}
+data:
+  proxy.yaml: |
+    allowedTargets: ["10.0.0.0/8"]
+    maxClientAway: 2m
+    peers: {address: "hsmsproxy-peers:7000"}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: hsmsproxy-v1}
+spec:
+  replicas: 3
+  selector:
+    matchLabels: {app: hsmsproxy, version: v1}
+  template:
+    metadata:
+      labels: {app: hsmsproxy, version: v1}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: hsmsproxy
+          image: registry.example/hsmsproxy:v1
+          args: ["-config", "/etc/hsmsproxy/proxy.yaml"]
+          ports: [{containerPort: 7000}]
+          readinessProbe:
+            tcpSocket: {port: 7000}
+          resources:
+            limits: {memory: 640Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/hsmsproxy}
+      volumes:
+        - name: config
+          configMap: {name: hsmsproxy}
+---
+apiVersion: v1
+kind: Service   # for the clients: one version
+metadata: {name: hsmsproxy}
+spec:
+  selector: {app: hsmsproxy, version: v1}
+  ports: [{port: 7000}]
+---
+apiVersion: v1
+kind: Service   # for the pods: every version, and a pod that is not ready too
+metadata: {name: hsmsproxy-peers}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {app: hsmsproxy}
+  ports: [{port: 7000}]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: hsmsproxy}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {app: hsmsproxy}
+```
+
+**Permissions.**
+The pods need no role and no token, because they find each other through DNS only.
+Where a NetworkPolicy is in force it has to allow:
+
+| From | To | Port |
+|---|---|---|
+| clients and proxies | the DNS of the cluster | 53, UDP and TCP |
+| clients and proxies | the proxies, by the address of each pod too | 7000 |
+| proxies | the equipments | their HSMS ports |
+
+With `hostNetwork: true` the pod also needs `dnsPolicy: ClusterFirstWithHostNet`.
+
+**`maxClientAway`.**
+A pod that has just started can be missing in the DNS for as long as the cluster caches an answer, often 30 seconds.
+Its clients do not find it during that time, and the time counts.
+So `maxClientAway` has to cover all of this together:
+
+- the restart of the client's pod, with the time to schedule it and to load its image;
+- the delay in the DNS;
+- an attempt of the client that is under way at that moment, which can take its whole connect timeout, so the client has to set one;
+- the delay until its next attempt, which grows up to T5, 10 seconds by default;
+- the attempt that gets in, until the client is Selected.
+
+The two minutes above are a start; measure it in your cluster.
+A client that sends a `MaxClientAway` of its own needs the same.
+
+**Updates.**
+Each pod that stops drops its equipments, and a rolling update can drop the same equipment several times:
+it moves to an old pod, which stops next.
+This order drops each of them once:
+
+1. Start the new version as a second Deployment, `hsmsproxy-v2`, and wait until all its pods are ready.
+2. Change `version` in the selector of the Service for the clients.
+   New connections then go to new pods only, and these still find what the old pods have.
+3. Wait a minute, until every node uses the new selector and the old pods have no request left.
+4. Delete the old Deployment.
+
+The pods read their file at the start only, so a new setting needs the same steps, with a ConfigMap of its own.
+Do not use an autoscaler that removes pods.
+
+**Spread.**
+An equipment stays with the pod that connected it first, and nothing balances them.
+After a pod was lost the others keep what they took over, so give each pod memory for more than its share; see [Memory](#memory).
+
 ## Connect a client
 
 With go-secs it is one option.
@@ -90,6 +218,9 @@ Hsms-Max-Client-Away: 1m
 
 The `200` comes when the equipment is connected and has accepted the Select,
 so the connect timeout of the client should be longer than `equipment.connectTimeout` plus `equipment.t6`.
+A `307` comes from one of [several proxies](#on-kubernetes-with-several-pods):
+close the socket, and send the same `CONNECT` to the address in the header `Hsms-Proxy`.
+Follow no more than three in a row, and start at the configured address again for the next connection.
 Any other status is a refusal, with the reason in one line (except in the answer to a `HEAD`, which has no body):
 
 | Status | Reason |
@@ -132,6 +263,10 @@ maxClientAway: 40s               # how long the equipment's link is kept without
 resendUnanswered: true           # whether the next client gets a message that the last one did not answer
 queueSize: 32MiB                 # memory for waiting messages, per equipment, both directions together
 frameBufferLimit: 512KiB         # largest buffer a connection keeps for the messages it sends; a larger message gets its own
+
+peers:                           # several proxies that share the clients
+  address: ""                    # host:port that leads to all of them, this one included; empty: this proxy is alone
+  timeout: 500ms                 # to find and ask them; one that has not answered counts as one without the equipment
 
 memory:
   guard: true                    # end the longest queue when the container or host runs out of memory
@@ -225,6 +360,9 @@ Raise the limit only if messages larger than it are frequent: the proxy then pas
 | `leg up` | the connection to a client or an equipment (`leg`) is ready |
 | `leg ended` | it has ended: `cause`, `duration`, the `Reject` counters, and how many messages were kept for the next client (`sent_again`) or lost (`dropped`) |
 | `client refused` | with `status` and `reason` |
+| `client redirected` | another proxy, `peer`, has the equipment |
+| `peers did not answer` | these `peers` may have the equipment, and the proxy connects to it nevertheless |
+| `peers not found` | the same, because the lookup of `peers.address` failed |
 | `dial failed` | the equipment could not be reached |
 
 A connection that the proxy itself ended because the client stayed away is a warning.

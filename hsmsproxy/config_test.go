@@ -1,6 +1,8 @@
 package hsmsproxy
 
 import (
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,6 +35,7 @@ func TestDefaultConfig(t *testing.T) {
 		ResendUnanswered: true,
 		QueueSize:        32 << 20,
 		FrameBufferLimit: 512 << 10,
+		Peers:            PeersConfig{Timeout: 500 * time.Millisecond},
 		Memory:           MemoryConfig{Guard: true, CheckInterval: 100 * time.Millisecond, SafetyMargin: 0.2, MinQueueSize: 1 << 20},
 	}
 	require.Equal(t, want, DefaultConfig())
@@ -79,6 +82,43 @@ func TestLoadFile_README(t *testing.T) {
 	require.Fail(t, "the README shows no file")
 }
 
+// The README shows objects for Kubernetes, one of which holds the file.
+func TestLoadFile_READMEKubernetes(t *testing.T) {
+	t.Parallel()
+
+	readme, err := os.ReadFile("README.md")
+	require.NoError(t, err)
+
+	_, objects, ok := strings.Cut(string(readme), "```yaml\napiVersion:")
+	require.True(t, ok)
+	objects, _, _ = strings.Cut("apiVersion:"+objects, "```")
+
+	var kinds []string
+
+	for decoder := yaml.NewDecoder(strings.NewReader(objects)); ; {
+		var object struct {
+			Kind string            `yaml:"kind"`
+			Data map[string]string `yaml:"data"`
+		}
+
+		if err := decoder.Decode(&object); errors.Is(err, io.EOF) {
+			break
+		}
+		require.NoError(t, err)
+
+		if kinds = append(kinds, object.Kind); object.Kind != "ConfigMap" {
+			continue
+		}
+
+		cfg, err := LoadFile(testpeer.ConfigFile(t, object.Data["proxy.yaml"]))
+		require.NoError(t, err)
+		require.Equal(t, "hsmsproxy-peers:7000", cfg.Peers.Address)
+		require.Equal(t, 2*time.Minute, cfg.MaxClientAway)
+	}
+
+	require.Equal(t, []string{"ConfigMap", "Deployment", "Service", "Service", "PodDisruptionBudget"}, kinds)
+}
+
 // keys returns the names of all settings in a file, with the names of their groups.
 func keys(prefix string, settings map[string]any) []string {
 	var names []string
@@ -118,6 +158,7 @@ maxClientAway: 1m30s
 resendUnanswered: false
 queueSize: 17MiB
 frameBufferLimit: 0
+peers: {address: "hsmsproxy-peers:7000", timeout: 200ms}
 memory:
   guard: false
   checkInterval: 16ms
@@ -141,6 +182,7 @@ memory:
 		MaxClientAway:    90 * time.Second,
 		ResendUnanswered: false,
 		QueueSize:        17 << 20,
+		Peers:            PeersConfig{Address: "hsmsproxy-peers:7000", Timeout: 200 * time.Millisecond},
 		Memory:           MemoryConfig{CheckInterval: 16 * time.Millisecond},
 	}, got)
 }
@@ -170,6 +212,10 @@ func TestLoadFile_Refused(t *testing.T) {
 		"margin of 1":           {targets + "memory: {safetyMargin: 1}\n", "SafetyMargin"},
 		"negative margin":       {targets + "memory: {safetyMargin: -0.1}\n", "SafetyMargin"},
 		"queue below a message": {targets + "queueSize: 16MiB\n", "QueueSize"},
+		"peers without a port":  {targets + "peers: {address: hsmsproxy-peers}\n", `peers.address: "hsmsproxy-peers" is not a host and a port`},
+		"peers without a host":  {targets + "peers: {address: ':7000'}\n", "peers.address"},
+		"peers with port 0":     {targets + "peers: {address: 'hsmsproxy-peers:0'}\n", "peers.address"},
+		"peers with no time":    {targets + "peers: {timeout: 0s}\n", "Timeout"},
 		"not YAML":              {"allowedTargets: [\n", "yaml"},
 		"second document":       {targets + "---\nmaxClientAway: 1s\n", "one YAML document"},
 		"unknown key in it":     {targets + "---\nunknown: 1s\n", "one YAML document"},
@@ -198,6 +244,7 @@ func TestNew_Config(t *testing.T) {
 		"margin of 1":           func(c *Config) { c.Memory.SafetyMargin = 1 },
 		"queue below a message": func(c *Config) { c.QueueSize = 16 << 20 },
 		"negative limit":        func(c *Config) { c.FrameBufferLimit = -1 },
+		"peers without a port":  func(c *Config) { c.Peers.Address = "hsmsproxy-peers" },
 		"zero value":            func(c *Config) { *c = Config{} },
 	} {
 		cfg := testConfig()

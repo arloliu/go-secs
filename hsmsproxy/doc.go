@@ -8,6 +8,7 @@
 // A client names its equipment in an HTTP CONNECT and starts HSMS on the same socket after a 200.
 // With go-secs that is one option, [github.com/arloliu/go-secs/v2/hsmsss.WithProxy].
 // One proxy serves any number of equipments through one port.
+// Several proxies can share the clients, and redirect each one to the proxy that has its equipment.
 //
 // # Service and package
 //

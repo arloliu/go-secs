@@ -41,6 +41,36 @@ func resources() (goroutines, files int) {
 	return runtime.NumGoroutine(), files
 }
 
+// leavesNothing stops the proxy that start returns, and checks that this is quick and leaves no goroutine and no socket.
+func leavesNothing(t *testing.T, name string, start func(t *testing.T) *harness) {
+	t.Helper()
+
+	t.Run(name, func(t *testing.T) {
+		goroutines, files := resources()
+
+		t.Run("run", func(t *testing.T) {
+			h := start(t)
+			begin := time.Now()
+			require.NoError(t, h.Close())
+			require.Less(t, time.Since(begin), 3*time.Second)
+
+			// Every leg has its line when the stop returns.
+			for _, line := range h.log.Lines("leg ended") {
+				require.NotEmpty(t, line["cause"])
+			}
+			require.LessOrEqual(t, len(h.log.Lines("leg up")), len(h.log.Lines("leg ended")))
+		})
+
+		// Not with Eventually, which runs a goroutine of its own.
+		g, f := resources()
+		for begin := time.Now(); (g > goroutines || f > files) && time.Since(begin) < 5*time.Second; g, f = resources() {
+			<-time.After(10 * time.Millisecond)
+		}
+		require.LessOrEqual(t, g, goroutines, "goroutines are left")
+		require.LessOrEqual(t, f, files, "sockets are left")
+	})
+}
+
 // A stop at any moment ends quickly and leaves no goroutine and no socket.
 // These tests count the ones of the whole process, so they do not run beside others.
 //
@@ -124,30 +154,13 @@ func TestStop_LeavesNothing(t *testing.T) {
 			require.Len(t, equipment.conns, 1)
 		}},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			goroutines, files := resources()
+		leavesNothing(t, tt.name, func(t *testing.T) *harness {
+			t.Helper()
 
-			t.Run("run", func(t *testing.T) {
-				h := newHarness(t)
-				tt.do(t, h)
-				start := time.Now()
-				require.NoError(t, h.Close())
-				require.Less(t, time.Since(start), 3*time.Second)
+			h := newHarness(t)
+			tt.do(t, h)
 
-				// Every leg has its line when the stop returns.
-				for _, line := range h.log.Lines("leg ended") {
-					require.NotEmpty(t, line["cause"])
-				}
-				require.LessOrEqual(t, len(h.log.Lines("leg up")), len(h.log.Lines("leg ended")))
-			})
-
-			// Not with Eventually, which runs a goroutine of its own.
-			g, f := resources()
-			for start := time.Now(); (g > goroutines || f > files) && time.Since(start) < 5*time.Second; g, f = resources() {
-				<-time.After(10 * time.Millisecond)
-			}
-			require.LessOrEqual(t, g, goroutines, "goroutines are left")
-			require.LessOrEqual(t, f, files, "sockets are left")
+			return h
 		})
 	}
 }

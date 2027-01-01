@@ -46,6 +46,8 @@ const (
 
 	// These have no leg.
 	atRequest = "request" // a request has come, and Close does not wait for it yet
+	atLooked  = "looked"  // the proxy knows whether it has the target, and has not acted on it yet
+	atAsked   = "asked"   // no peer has the target, and the client is not admitted yet
 	atRefuse  = "refuse"  // a request is about to be refused
 	atSweep   = "sweep"   // a link may have come out of use
 	atShed    = "shed"    // the longest queue is chosen, and its leg has not ended yet

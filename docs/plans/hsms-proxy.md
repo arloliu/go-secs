@@ -126,6 +126,7 @@ because a new Select right after it can hide the state change from the state han
 
 - A client sends an HTTP `CONNECT` with the target, waits for the answer, and starts HSMS on the same socket after a `200`.
   This happens on every TCP connection, reconnects included.
+- With several proxies a `307` sends it to the one that has the target (`docs/plans/hsms-proxy-redirect.md`).
 - Any other status refuses it, and the proxy closes the socket.
   The body says why, in one line; only the answer to a `HEAD` has none, as HTTP wants it.
 
@@ -688,6 +689,10 @@ resendUnanswered: true
 queueSize: 32MiB                 # per target, both directions together
 frameBufferLimit: 512KiB         # largest buffer a leg keeps for the messages it sends
 
+peers:                           # several proxies that share the clients (docs/plans/hsms-proxy-redirect.md)
+  address: ""                    # empty: this proxy is alone
+  timeout: 500ms
+
 memory:
   guard: true
   checkInterval: 100ms
@@ -724,6 +729,7 @@ These stop the start with an error:
 - `allowedTargets` missing, or an entry of `allowedTargets` that is not a network;
 - a duration that is not positive, except `equipment.linktest.interval`, where 0 turns the linktest off;
 - a threshold below 1, a safety margin that is not at least 0 and below 1, or a `queueSize` without room for the largest message;
+- a `peers.address` that is not a host and a port;
 - an unknown key, or a second YAML document in the file.
   fuda ignores those, so the proxy decodes the file once more with `KnownFields` of `yaml.v3`.
 
@@ -735,7 +741,7 @@ and the 8 KiB for the headers of a `CONNECT`.
 
 ### Log
 
-One line for each, with the target: leg up, leg ended (with cause, duration and Reject counters), client refused (with status and reason), dial failed,
+One line for each, with the target: leg up, leg ended (with cause, duration and Reject counters), client refused (with status and reason), client redirected (with the peer), peers that did not answer or were not found, dial failed,
 equipment closed because the client stayed away or memory is short, settings that wait for the next equipment leg, messages sent again or dropped (counts).
 Bodies are never logged.
 
