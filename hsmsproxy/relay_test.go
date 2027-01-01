@@ -29,6 +29,39 @@ func (h *harness) pair(equipment *scripted, header ...string) (client, peer *tes
 	return client, receive(h.t, equipment.up, "connection to the equipment")
 }
 
+// The header and the body of a message leave in one write, on both sides, so a peer that is reading gets them together.
+func TestMessages_ArriveInOnePiece(t *testing.T) {
+	t.Parallel()
+
+	message := event(1, make([]byte, 1000)...)
+	sizes := make(chan int, 1000)
+	equipment := newScripted(t, func(r *testpeer.Raw, f testpeer.Frame) bool {
+		for f.SType() == testpeer.Data { // the first message starts this, and the end of the socket stops it
+			n, err := r.Read(make([]byte, 64<<10))
+			if err != nil {
+				break
+			}
+			sizes <- n
+		}
+
+		return false
+	})
+	h := newHarness(t)
+	client, peer := h.pair(equipment)
+	require.NoError(t, client.Send(message))
+	receive(t, equipment.data, "first message")
+
+	for range 100 {
+		require.NoError(t, client.Send(message))
+		require.Equal(t, 4+len(message), receive(t, sizes, "message at the equipment"))
+
+		require.NoError(t, peer.Send(message))
+		n, err := client.Read(make([]byte, 64<<10))
+		require.NoError(t, err)
+		require.Equal(t, 4+len(message), n)
+	}
+}
+
 // Real connections on both sides, and a client that restarts again and again while events and requests are under way.
 func TestRestarts_NothingIsLost(t *testing.T) {
 	t.Parallel()

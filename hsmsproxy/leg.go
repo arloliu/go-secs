@@ -90,6 +90,13 @@ type socket struct {
 	onClose func()
 }
 
+// tcpSocket is a socket that still writes the parts of a frame with one system call.
+// net.Buffers does that only for a type that has the unexported method of *net.TCPConn for it.
+type tcpSocket struct {
+	*net.TCPConn
+	socket *socket
+}
+
 // oneSocket is a listener that has one connection to accept.
 type oneSocket struct {
 	conn   chan net.Conn
@@ -157,7 +164,7 @@ func (g *leg) connect(role hsmsss.Option, opts ...hsms.ConnOption) error {
 				return nil, net.ErrClosed
 			}
 
-			return g.socket, nil
+			return g.socket.netConn(), nil
 		}),
 		hsmsss.WithListener(func(context.Context, string, string) (net.Listener, error) {
 			if used.Swap(true) {
@@ -165,7 +172,7 @@ func (g *leg) connect(role hsmsss.Option, opts ...hsms.ConnOption) error {
 			}
 
 			ln := &oneSocket{conn: make(chan net.Conn, 1), addr: g.socket.LocalAddr(), closed: make(chan struct{})}
-			ln.conn <- g.socket
+			ln.conn <- g.socket.netConn()
 
 			return ln, nil
 		}),
@@ -416,6 +423,18 @@ func (s *socket) Close() error {
 
 	return err
 }
+
+// netConn returns the connection to hand to go-secs.
+func (s *socket) netConn() net.Conn {
+	if tcp, ok := s.Conn.(*net.TCPConn); ok {
+		return tcpSocket{tcp, s}
+	}
+
+	return s
+}
+
+// Close closes the socket as [socket.Close] does.
+func (s tcpSocket) Close() error { return s.socket.Close() }
 
 // Accept returns the connection the first time, and then waits until the listener is closed.
 func (l *oneSocket) Accept() (net.Conn, error) {
