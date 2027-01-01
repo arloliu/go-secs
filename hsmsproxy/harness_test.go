@@ -1,6 +1,7 @@
 package hsmsproxy
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"runtime"
@@ -61,7 +62,18 @@ func newHarness(t *testing.T, changes ...func(*Config)) *harness {
 func newHarnessOn(t *testing.T, ln net.Listener, changes ...func(*Config)) *harness {
 	t.Helper()
 
+	return newPeer(t, ln, nil, changes...)
+}
+
+// newPeer runs a proxy that finds its peers with lookup; without one it is alone.
+func newPeer(t *testing.T, ln net.Listener, lookup func(ctx context.Context) ([]string, error), changes ...func(*Config)) *harness {
+	t.Helper()
+
 	cfg := testConfig()
+	if lookup != nil {
+		cfg.Peers.Address = "peers.invalid:7000"
+	}
+
 	for _, change := range changes {
 		change(&cfg)
 	}
@@ -73,6 +85,10 @@ func newHarnessOn(t *testing.T, ln net.Listener, changes ...func(*Config)) *harn
 
 	h.Proxy = p
 	p.hook = h.arrive
+
+	if lookup != nil {
+		p.lookup = lookup
+	}
 
 	served := make(chan error, 1)
 	go func() { served <- p.Serve(ln) }()
@@ -209,11 +225,11 @@ func (h *harness) live(target string) func() bool {
 	}
 }
 
-// client connects a go-secs client that is Selected when this returns.
-func (h *harness) client(target string, o testpeer.Options) *testpeer.Endpoint {
+// client connects a go-secs client, which is Selected when this returns, through proxy to a target that h has or gets.
+func (h *harness) client(proxy, target string, o testpeer.Options) *testpeer.Endpoint {
 	h.t.Helper()
 
-	c := testpeer.Client(h.t, h.addr, target, hsmsss.ProxySettings{}, o)
+	c := testpeer.Client(h.t, proxy, target, hsmsss.ProxySettings{}, o)
 	c.AwaitUp(h.t, 1)
 	h.eventually("client leg ready", h.live(target))
 

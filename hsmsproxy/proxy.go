@@ -19,7 +19,7 @@ import (
 	"github.com/arloliu/oomori"
 )
 
-// maxHeaderBytes limits the headers of a CONNECT; net/http allows some more.
+// maxHeaderBytes limits the headers of a CONNECT, for which net/http allows some more, and the answer of a peer.
 const maxHeaderBytes = 8 << 10
 
 // errNotAllowed is the error of a dial to an address outside AllowedTargets.
@@ -36,6 +36,9 @@ type Proxy struct {
 	log      *slog.Logger
 	server   *http.Server
 	guard    memoryGuard // nil if it is off
+
+	// lookup returns the addresses of all proxies that share the clients; it is lookupPeers, except in a test.
+	lookup func(ctx context.Context) ([]string, error)
 
 	ctx       context.Context // ends with Close, and with it the dials and the memory checks
 	cancel    context.CancelFunc
@@ -86,6 +89,7 @@ func New(cfg Config, log *slog.Logger) (*Proxy, error) {
 		log:      log,
 		links:    make(map[string]*link),
 	}
+	p.lookup = p.lookupPeers
 	p.server = &http.Server{
 		Handler:                      http.HandlerFunc(p.handle),
 		DisableGeneralOptionsHandler: true, // it would answer an "OPTIONS *" past handle
@@ -184,6 +188,12 @@ func (p *Proxy) begin() bool {
 // handle serves one request.
 // The goroutine of a client that gets in goes on as the worker of its leg.
 func (p *Proxy) handle(w http.ResponseWriter, r *http.Request) {
+	if p.isQuestion(r) {
+		p.answerPeer(w, r)
+
+		return
+	}
+
 	p.at(atRequest, nil, nil)
 
 	if !p.begin() {
@@ -197,6 +207,10 @@ func (p *Proxy) handle(w http.ResponseWriter, r *http.Request) {
 	if refused != nil {
 		p.refuse(w, r, *refused)
 
+		return
+	}
+
+	if p.cfg.Peers.Address != "" && p.elsewhere(w, r, target) {
 		return
 	}
 
@@ -271,15 +285,20 @@ func (p *Proxy) refuse(w http.ResponseWriter, r *http.Request, no refusal) {
 	p.at(atRefuse, nil, nil)
 	p.log.Warn("client refused", "client", r.RemoteAddr, "target", r.RequestURI, "status", no.status, "reason", no.reason)
 
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(p.cfg.RequestTimeout))
-
-	w.Header().Set("Connection", "close")
+	p.lastAnswer(w)
 
 	if no.status == http.StatusMethodNotAllowed {
 		w.Header().Set("Allow", http.MethodConnect)
 	}
 
 	http.Error(w, strings.ReplaceAll(no.reason, "\n", " "), no.status)
+}
+
+// lastAnswer prepares an answer after which net/http closes the socket, and limits the time to write it.
+func (p *Proxy) lastAnswer(w http.ResponseWriter) {
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(p.cfg.RequestTimeout))
+
+	w.Header().Set("Connection", "close")
 }
 
 // takeOver takes the socket of a client away from net/http and answers its CONNECT with 200.

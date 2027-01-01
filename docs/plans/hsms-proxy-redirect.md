@@ -1,11 +1,11 @@
 # HSMS proxy: several pods behind one address
 
-Status: active (2027-01-02) — approved; phase 2 is under way.
+Status: active (2027-01-02) — phases 1 and 2 are done; phase 3 needs a real cluster.
 
 | Phase | Content | State |
 |---|---|---|
 | 1 | go-secs: `hsmsss.WithProxy` follows a redirect (§4) | done |
-| 2 | `hsmsproxy`: a pod asks its peers and redirects the client (§3), with the Kubernetes section of the README (§5) | in-progress |
+| 2 | `hsmsproxy`: a pod asks its peers and redirects the client (§3), with the Kubernetes section of the README (§5) | done |
 | 3 | Trial in a real cluster (§7) | pending |
 
 ## 1. Purpose
@@ -107,8 +107,9 @@ After the request has been read and checked:
   The stop has to end them by itself, because `net/http` does not report every closed socket.
   The handler waits for all of them, so `Close` leaves none behind and does not wait for the timeout.
 - **A peer that does not answer counts as one that does not have the target**, and so does a lookup that fails.
-  The proxy logs one warning per `CONNECT` with the peers that did not answer (§8).
-- The questions use a transport of their own, without `HTTP_PROXY` and without keep-alive.
+  If the proxy goes on without them, it logs one warning per `CONNECT` with the peers that did not answer (§8).
+- Each question opens a socket of its own, without `net/http`'s client:
+  that one goes on with a connect after the question has ended, which to the address of a lost machine takes minutes.
 - No lock is held while the pod asks.
 - The new answers have the write deadline of every other one, `requestTimeout`.
 - The header is `Hsms-Proxy`, not `Location`:
@@ -228,8 +229,9 @@ In the simulation a rolling update cost up to three disconnects for one equipmen
 No autoscaler that removes pods.
 A `PodDisruptionBudget` covers evictions such as a node drain, and neither an update nor a deletion.
 
-The probes are of the type `tcpSocket`, because an `httpGet` probe would get 405 or 400.
-They find a process that is gone, not one that accepts connections and no longer answers.
+The readiness probe is of the type `tcpSocket`, because an `httpGet` probe would get 405 or 400.
+It finds a process that does not listen, not one that accepts connections and no longer answers.
+There is no liveness probe: one that fails by mistake would cost every equipment of the pod its link.
 
 ### Spread
 
@@ -292,6 +294,7 @@ Done when `make lint`, `make test` and `make stress-quick` pass.
 ### Phase 2: hsmsproxy
 
 It needs the commit of phase 1 in `go.mod`, as a pseudo-version until go-secs is released.
+That commit has to be on `main` first, and until then `make check-hsmsproxy-consumer` fails in the tests with several proxies.
 
 - `config.go`: the group `peers` with its defaults and checks.
 - `peers.go`, new: the answer to a question, the lookup and the questions.

@@ -58,6 +58,9 @@ type Config struct {
 	// See [github.com/arloliu/go-secs/v2/hsms.WithWireObserverBufferLimit].
 	FrameBufferLimit fuda.ByteSize `yaml:"frameBufferLimit" default:"512KiB" validate:"gte=0"`
 
+	// Peers holds the settings for several proxies that share the clients.
+	Peers PeersConfig `yaml:"peers"`
+
 	// Memory holds the settings of the memory guard.
 	Memory MemoryConfig `yaml:"memory"`
 }
@@ -113,6 +116,21 @@ type EquipmentLinktestConfig struct {
 	FailThreshold int `yaml:"failThreshold" default:"3" validate:"gte=1"`
 	// Suppression skips a linktest while messages move in either direction.
 	Suppression bool `yaml:"suppression" default:"true"`
+}
+
+// PeersConfig holds the settings for several proxies behind one address, such as a Service of Kubernetes.
+//
+// A proxy that gets a client whose equipment it does not have asks the others,
+// and redirects the client to the one that has it.
+// All of them need the same settings here.
+type PeersConfig struct {
+	// Address is a host and a port that lead to every proxy, this one included; the host is looked up for each such client.
+	// Empty means that this proxy is alone.
+	Address string `yaml:"address"`
+	// Timeout limits the lookup and the answers together.
+	// A proxy that has not answered by then counts as one that does not have the equipment.
+	// The connect timeout of every client has to be longer.
+	Timeout time.Duration `yaml:"timeout" default:"500ms" validate:"gt=0"`
 }
 
 // MemoryConfig holds the settings of the memory guard.
@@ -171,7 +189,7 @@ func LoadFile(path string) (Config, error) {
 		return Config{}, fmt.Errorf("hsmsproxy: %s: %w", path, err)
 	}
 
-	if _, err := cfg.networks(); err != nil {
+	if _, err := cfg.check(); err != nil {
 		return Config{}, fmt.Errorf("hsmsproxy: %s: %w", path, err)
 	}
 
@@ -183,6 +201,12 @@ func LoadFile(path string) (Config, error) {
 func (c *Config) check() ([]netip.Prefix, error) {
 	if err := fuda.Validate(c); err != nil {
 		return nil, fmt.Errorf("invalid settings: %w", err)
+	}
+
+	if c.Peers.Address != "" {
+		if _, err := parseTarget(c.Peers.Address); err != nil {
+			return nil, fmt.Errorf("peers.address: %q is not a host and a port from 1 to 65535", c.Peers.Address)
+		}
 	}
 
 	return c.networks()

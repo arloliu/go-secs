@@ -33,6 +33,7 @@ func TestRequest_Refused(t *testing.T) {
 	}{
 		{"plain HSMS", selectReq + selectReq, 400, ""},
 		{"another method", "GET / HTTP/1.1\r\nHost: x\r\n\r\n", 405, "only CONNECT"},
+		{"question of a peer, but the proxy is alone", "GET /link?target=" + equipment.addr + " HTTP/1.1\r\nHost: x\r\n\r\n", 405, "only CONNECT"},
 		{"another method for the target", "POST http://" + equipment.addr + "/ HTTP/1.1\r\nHost: x\r\n\r\n", 405, "only CONNECT"},
 		{"another method with a body that never comes", "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n", 405, "only CONNECT"},
 		{"OPTIONS for the server, and a CONNECT behind it", "OPTIONS * HTTP/1.1\r\nHost: x\r\n\r\n" + connect + "\r\n", 405, "only CONNECT"},

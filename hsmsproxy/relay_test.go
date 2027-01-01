@@ -63,19 +63,23 @@ func TestMessages_ArriveInOnePiece(t *testing.T) {
 }
 
 // Real connections on both sides, and a client that restarts again and again while events and requests are under way.
+// With several proxies each client comes to another one than the last.
 func TestRestarts_NothingIsLost(t *testing.T) {
 	t.Parallel()
 
 	const restarts = 8
 
 	for _, tt := range []struct {
-		name   string
-		delay  time.Duration
-		resend bool
+		name    string
+		proxies int
+		delay   time.Duration
+		resend  bool
 	}{
-		{"client answers at once", 0, true},
-		{"client answers late", 10 * time.Millisecond, true},
-		{"client answers late, no resend", 10 * time.Millisecond, false},
+		{"client answers at once", 1, 0, true},
+		{"client answers late", 1, 10 * time.Millisecond, true},
+		{"client answers late, no resend", 1, 10 * time.Millisecond, false},
+		{"two proxies", 2, 0, true},
+		{"three proxies, client answers late", 3, 10 * time.Millisecond, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -86,8 +90,16 @@ func TestRestarts_NothingIsLost(t *testing.T) {
 			}
 
 			equipment := testpeer.Equipment(t, testpeer.Options{Conn: []hsms.ConnOption{hsms.WithT3(t3)}})
-			h := newHarness(t, func(cfg *Config) { cfg.ResendUnanswered = tt.resend })
-			client := h.client(equipment.Addr, testpeer.Options{Delay: tt.delay})
+			change := func(cfg *Config) { cfg.ResendUnanswered = tt.resend }
+			proxies := []*harness{}
+			if tt.proxies == 1 {
+				proxies = append(proxies, newHarness(t, change)) // it looks for no peers
+			} else {
+				proxies = newPeers(t, tt.proxies, change)
+			}
+
+			h := proxies[0] // it gets the first client, so it has the equipment
+			client := h.client(h.addr, equipment.Addr, testpeer.Options{Delay: tt.delay})
 			clients := append(make([]*testpeer.Endpoint, 0, 1+restarts), client)
 
 			// The equipment sends all the time, one event in five without the W-bit.
@@ -131,7 +143,7 @@ func TestRestarts_NothingIsLost(t *testing.T) {
 				}
 
 				require.NoError(t, client.Close())
-				client = h.client(equipment.Addr, testpeer.Options{Delay: tt.delay})
+				client = h.client(proxies[(i+1)%tt.proxies].addr, equipment.Addr, testpeer.Options{Delay: tt.delay})
 				clients = append(clients, client)
 			}
 
@@ -146,6 +158,11 @@ func TestRestarts_NothingIsLost(t *testing.T) {
 			}
 
 			assert.Zero(t, equipment.Downs(), "the equipment's link dropped")
+
+			for _, other := range proxies[1:] {
+				assert.NotEmpty(t, other.log.Lines("client redirected", "target", equipment.Addr, "peer", h.addr))
+				assert.Empty(t, other.log.Lines("leg up"))
+			}
 
 			if tt.resend {
 				assert.Zero(t, timeouts.Load(), "events without a reply")
