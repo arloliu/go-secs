@@ -168,17 +168,12 @@ func TestSelectRsp_WriteFailureFailsData(t *testing.T) {
 	c, tr, rsp := newSelectResponder(t)
 	broken := errors.New("broken")
 
-	var attempts [][]byte
-	tr.writeFn = func(_ context.Context, _ net.Conn, bufs net.Buffers) error {
-		var frame []byte
-		for _, b := range bufs {
-			frame = append(frame, b...)
-		}
-		attempts = append(attempts, frame)
+	tr.writeFn = func(_ context.Context, conn net.Conn, bufs net.Buffers) error {
+		require.NoError(t, tr.captureWrite(conn, bufs))
 
 		return broken
 	}
 
 	require.ErrorIs(t, c.WriteMessageNoReply(t.Context(), dataMsg(t, 1)), broken)
-	require.Equal(t, frames(rsp), attempts)
+	require.Equal(t, frames(rsp), tr.writtenFrames())
 }

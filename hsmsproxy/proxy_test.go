@@ -30,22 +30,9 @@ func newConfig() hsmsproxy.Config {
 func startProxy(t *testing.T, cfg hsmsproxy.Config) (string, *testpeer.Log) {
 	t.Helper()
 
-	log := &testpeer.Log{}
-	p, err := hsmsproxy.New(cfg, log.Logger())
-	require.NoError(t, err)
+	_, addr, log := start(t, cfg, "127.0.0.1:0")
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-
-	served := make(chan error, 1)
-	go func() { served <- p.Serve(ln) }()
-
-	t.Cleanup(func() {
-		assert.NoError(t, p.Close())
-		assert.NoError(t, <-served)
-	})
-
-	return ln.Addr().String(), log
+	return addr, log
 }
 
 // The purpose of the proxy: the client restarts, and the equipment sees one link that never dropped.
@@ -356,7 +343,7 @@ func TestClientRefused_ProxyStops(t *testing.T) {
 
 		return f.SType() == testpeer.SelectReq // no answer
 	})
-	p, addr := start(t, newConfig(), "127.0.0.1:0")
+	p, addr, _ := start(t, newConfig(), "127.0.0.1:0")
 
 	opened := make(chan error, 1)
 	go func() {
@@ -369,11 +356,12 @@ func TestClientRefused_ProxyStops(t *testing.T) {
 	require.Error(t, <-opened) // the stop closes the sockets, so the answer may not get there
 }
 
-// start runs a proxy at addr and returns it with its real address.
-func start(t *testing.T, cfg hsmsproxy.Config, addr string) (*hsmsproxy.Proxy, string) {
+// start runs a proxy at addr and returns it with its real address and its log.
+func start(t *testing.T, cfg hsmsproxy.Config, addr string) (*hsmsproxy.Proxy, string, *testpeer.Log) {
 	t.Helper()
 
-	p, err := hsmsproxy.New(cfg, (&testpeer.Log{}).Logger())
+	log := &testpeer.Log{}
+	p, err := hsmsproxy.New(cfg, log.Logger())
 	require.NoError(t, err)
 
 	ln, err := net.Listen("tcp", addr)
@@ -387,15 +375,15 @@ func start(t *testing.T, cfg hsmsproxy.Config, addr string) (*hsmsproxy.Proxy, s
 		assert.NoError(t, <-served)
 	})
 
-	return p, ln.Addr().String()
+	return p, ln.Addr().String(), log
 }
 
 // A test of a client program can run several proxies, and restart one on its port while the client goes on.
 func TestProxy_Embedded(t *testing.T) {
 	t.Parallel()
 
-	first, firstAddr := start(t, newConfig(), "127.0.0.1:0")
-	_, secondAddr := start(t, newConfig(), "127.0.0.1:0")
+	first, firstAddr, _ := start(t, newConfig(), "127.0.0.1:0")
+	_, secondAddr, _ := start(t, newConfig(), "127.0.0.1:0")
 
 	equipments := []*testpeer.Endpoint{testpeer.Equipment(t, testpeer.Options{}), testpeer.Equipment(t, testpeer.Options{})}
 	one := testpeer.Client(t, firstAddr, equipments[0].Addr, hsmsss.ProxySettings{}, testpeer.Options{})
@@ -445,7 +433,7 @@ func TestProxy_Close(t *testing.T) {
 	t.Run("from many goroutines", func(t *testing.T) {
 		t.Parallel()
 
-		p, addr := start(t, newConfig(), "127.0.0.1:0")
+		p, addr, _ := start(t, newConfig(), "127.0.0.1:0")
 		equipment := testpeer.Equipment(t, testpeer.Options{})
 		client := testpeer.Client(t, addr, equipment.Addr, hsmsss.ProxySettings{}, testpeer.Options{})
 		client.AwaitUp(t, 1)

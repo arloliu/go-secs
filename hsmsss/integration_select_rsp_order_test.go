@@ -1,9 +1,7 @@
 package hsmsss
 
 import (
-	"net"
 	"runtime"
-	"strconv"
 	"testing"
 	"time"
 
@@ -39,21 +37,7 @@ func TestSelectRspOrder_PeerReadsResponseBeforeData(t *testing.T) {
 			sent <- err
 		}()
 
-		var peer net.Conn
-		require.Eventually(t, func() bool {
-			var err error
-			peer, err = net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), time.Second)
-
-			return err == nil
-		}, 5*time.Second, 5*time.Millisecond)
-
-		_, err := peer.Write(buildControlFrame(byte(hsms.SelectReqType), 0, [4]byte{0, 0, 0, 1}))
-		require.NoError(t, err)
-
-		first, err := peerReadFrame(peer, 5*time.Second)
-		require.NoError(t, err)
-		require.Equal(t, byte(hsms.SelectRspType), first[5], "round %d: the first frame must be the Select.rsp", i)
-		require.Equal(t, byte(hsms.SelectStatusSuccess), first[3])
+		peer := rawSelectHandshake(t, port, [4]byte{0, 0, 0, 1}) // fails unless the first frame is the Select.rsp
 
 		second, err := peerReadFrame(peer, 5*time.Second)
 		require.NoError(t, err)

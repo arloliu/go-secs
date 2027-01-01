@@ -14,15 +14,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func writeFile(t *testing.T, content string) string {
-	t.Helper()
-
-	path := filepath.Join(t.TempDir(), "proxy.yaml")
-	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
-
-	return path
-}
-
 func TestDefaultConfig(t *testing.T) {
 	t.Parallel()
 
@@ -47,7 +38,7 @@ func TestDefaultConfig(t *testing.T) {
 	require.Equal(t, want, DefaultConfig())
 
 	want.AllowedTargets = []string{"10.0.0.0/8"}
-	got, err := LoadFile(writeFile(t, "allowedTargets: [10.0.0.0/8]\n"))
+	got, err := LoadFile(testpeer.ConfigFile(t, "allowedTargets: [10.0.0.0/8]\n"))
 	require.NoError(t, err)
 	require.Equal(t, want, got, "the file has the same defaults")
 
@@ -68,7 +59,7 @@ func TestLoadFile_README(t *testing.T) {
 			continue
 		}
 
-		got, err := LoadFile(writeFile(t, block))
+		got, err := LoadFile(testpeer.ConfigFile(t, block))
 		require.NoError(t, err)
 
 		want := DefaultConfig()
@@ -106,7 +97,7 @@ func keys(prefix string, settings map[string]any) []string {
 func TestLoadFile(t *testing.T) {
 	t.Parallel()
 
-	got, err := LoadFile(writeFile(t, `
+	got, err := LoadFile(testpeer.ConfigFile(t, `
 listen: "127.0.0.1:7001"
 allowedTargets: ["10.0.0.0/8", "2001:db8::/32"]
 requestTimeout: 1s
@@ -187,7 +178,7 @@ func TestLoadFile_Refused(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := LoadFile(writeFile(t, tt.content))
+			_, err := LoadFile(testpeer.ConfigFile(t, tt.content))
 			require.ErrorContains(t, err, tt.want)
 		})
 	}
@@ -295,7 +286,7 @@ func TestConfig_ReachesTheLegs(t *testing.T) {
 
 			for {
 				f, err := client.Receive()
-				if err != nil || f.Is(6, 11) && f.ID() == 1 {
+				if err != nil || f.SType() == testpeer.Data && f.ID() == 1 {
 					return
 				}
 

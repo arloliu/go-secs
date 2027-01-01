@@ -139,33 +139,6 @@ func runConnClose(conn hsms.Connection) <-chan error {
 	return done
 }
 
-// awaitConnErr waits for done within boundDialLifecycleTimeout, failing the test if it does not
-// arrive — never a bare blocking receive on the test goroutine.
-func awaitConnErr(t *testing.T, done <-chan error, what string) error {
-	t.Helper()
-
-	select {
-	case err := <-done:
-		return err
-	case <-time.After(boundDialLifecycleTimeout):
-		t.Fatalf("%s did not return within %s", what, boundDialLifecycleTimeout)
-
-		return nil
-	}
-}
-
-// awaitSig waits for ch to close within boundDialLifecycleTimeout, failing the test if it does not
-// arrive — the signal-channel counterpart to awaitConnErr.
-func awaitSig(t *testing.T, ch <-chan struct{}, what string) {
-	t.Helper()
-
-	select {
-	case <-ch:
-	case <-time.After(boundDialLifecycleTimeout):
-		t.Fatalf("%s did not arrive within %s", what, boundDialLifecycleTimeout)
-	}
-}
-
 // ── active first dial blocked, interrupted by the caller's ctx or by Close ──
 
 // TestActive_FirstDialBlockedCtxDeadline: Open(ctx with a deadline) on a dial that never resolves
@@ -179,9 +152,9 @@ func TestActive_FirstDialBlockedCtxDeadline(t *testing.T) {
 	defer cancel()
 
 	openDone := runConnOpen(conn, ctx, hsms.OpenWaitSelected)
-	awaitSig(t, started, "the dial reaching channelDialer")
+	awaitSignal(t, started, "the dial reaching channelDialer")
 
-	err := awaitConnErr(t, openDone, "Open")
+	err := awaitSignal(t, openDone, "Open")
 	require.ErrorIs(t, err, context.DeadlineExceeded, "an expired caller ctx must roll back a blocked first dial with ctx.Err()")
 	require.Equal(t, hsms.NotConnectedState, conn.State())
 }
@@ -194,14 +167,14 @@ func TestActive_FirstDialBlockedCloseAborts(t *testing.T) {
 	conn, started := newBoundDialConn(t)
 
 	openDone := runConnOpen(conn, t.Context(), hsms.OpenWaitSelected)
-	awaitSig(t, started, "the dial reaching channelDialer")
+	awaitSignal(t, started, "the dial reaching channelDialer")
 
 	closeDone := runConnClose(conn)
 
-	err := awaitConnErr(t, openDone, "Open")
+	err := awaitSignal(t, openDone, "Open")
 	require.ErrorIs(t, err, hsms.ErrConnClosed, "a Close during a blocked first dial must abort Open with ErrConnClosed")
 
-	require.NoError(t, awaitConnErr(t, closeDone, "Close"))
+	require.NoError(t, awaitSignal(t, closeDone, "Close"))
 }
 
 // ── dial already succeeded, then the caller's ctx / a Close arrives ──
@@ -257,9 +230,9 @@ func TestActive_DialAlreadySucceededLaterCtxCancelHasNoEffect(t *testing.T) {
 	t.Cleanup(cancel)
 
 	openDone := runConnOpen(conn, ctx, hsms.OpenBackground)
-	awaitSig(t, startedCh, "the dial reaching channelDialer")
+	awaitSignal(t, startedCh, "the dial reaching channelDialer")
 	connChan <- endA // deliver the conn: the dial commits to succeeding
-	awaitSig(t, committedCh, "the dial committing to its conn")
+	awaitSignal(t, committedCh, "the dial committing to its conn")
 
 	// Cancel the caller's ctx WHILE the dial is held past its own commit, before Start has
 	// returned — race-free, since the dial has already left its select (proven by committedCh),
@@ -267,8 +240,8 @@ func TestActive_DialAlreadySucceededLaterCtxCancelHasNoEffect(t *testing.T) {
 	cancel()
 	resumeOnce()
 
-	require.NoError(t, awaitConnErr(t, openDone, "Open"))
-	awaitSig(t, selected, "the generation reaching Selected")
+	require.NoError(t, awaitSignal(t, openDone, "Open"))
+	awaitSignal(t, selected, "the generation reaching Selected")
 
 	require.Never(t, func() bool { return leftSelected.Load() > 0 }, 200*time.Millisecond, 5*time.Millisecond,
 		"a caller ctx cancelled during or after the post-dial commit window must not tear the generation down")
@@ -308,17 +281,17 @@ func TestActive_DialAlreadySucceededCloseOwnsTeardown(t *testing.T) {
 	})
 
 	openDone := runConnOpen(conn, t.Context(), hsms.OpenBackground)
-	awaitSig(t, startedCh, "the dial reaching channelDialer")
+	awaitSignal(t, startedCh, "the dial reaching channelDialer")
 	connChan <- endA
-	awaitSig(t, committedCh, "the dial committing to its conn")
+	awaitSignal(t, committedCh, "the dial committing to its conn")
 
 	// Start Close WHILE the dial is held past its own commit — Close's registration fires the
 	// (already inert) abort token, which has no effect since the dial no longer selects on it.
 	closeDone := runConnClose(conn)
 	resumeOnce()
 
-	require.NoError(t, awaitConnErr(t, openDone, "Open"), "Open's outcome must be the normal success")
-	require.NoError(t, awaitConnErr(t, closeDone, "Close"), "Close must own the teardown of the just-opened generation")
+	require.NoError(t, awaitSignal(t, openDone, "Open"), "Open's outcome must be the normal success")
+	require.NoError(t, awaitSignal(t, closeDone, "Close"), "Close must own the teardown of the just-opened generation")
 }
 
 // ── passive OpenWaitSelected blocked forever (no peer), interrupted by Close ──
@@ -369,12 +342,12 @@ func TestPassive_OpenWaitSelectedCloseInterrupts(t *testing.T) {
 	// legitimately returns ErrNotOpen — a real outcome the registration contract explicitly allows, not a bug.
 	// This wraps the REAL ListenFunc rather than probing for the port with a competing bind,
 	// so there is no window where the probe itself could win the port Open needs.
-	awaitSig(t, bound, "the passive listener binding")
+	awaitSignal(t, bound, "the passive listener binding")
 
 	closeDone := runConnClose(conn)
 
-	err = awaitConnErr(t, openDone, "OpenWaitSelected")
+	err = awaitSignal(t, openDone, "OpenWaitSelected")
 	require.ErrorIs(t, err, hsms.ErrConnClosed, "a passive OpenWaitSelected with no peer must be interrupted by Close")
 
-	require.NoError(t, awaitConnErr(t, closeDone, "Close"))
+	require.NoError(t, awaitSignal(t, closeDone, "Close"))
 }

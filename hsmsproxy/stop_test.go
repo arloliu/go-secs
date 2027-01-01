@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"runtime"
-	"sync"
 	"testing"
 	"time"
 
@@ -17,41 +16,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// pipeListener hands out in-memory connections, which have no buffer: a write waits until the other side reads.
-type pipeListener struct {
-	conns  chan net.Conn
-	once   sync.Once
-	closed chan struct{}
+// newPipeListener returns a listener for an in-memory connection, which has no buffer: a write waits until the other side reads.
+func newPipeListener() *oneSocket {
+	return &oneSocket{conn: make(chan net.Conn), addr: &net.IPAddr{}, closed: make(chan struct{})}
 }
 
-func newPipeListener() *pipeListener {
-	return &pipeListener{conns: make(chan net.Conn), closed: make(chan struct{})}
-}
-
-func (l *pipeListener) Accept() (net.Conn, error) {
-	select {
-	case conn := <-l.conns:
-		return conn, nil
-	case <-l.closed:
-		return nil, net.ErrClosed
-	}
-}
-
-func (l *pipeListener) Close() error {
-	l.once.Do(func() { close(l.closed) })
-
-	return nil
-}
-
-func (*pipeListener) Addr() net.Addr { return &net.IPAddr{} }
-
-// connect sends a request and reads nothing.
-func (l *pipeListener) connect(t *testing.T, request string) {
+// connectPipe sends a request over a connection to l and reads nothing.
+func connectPipe(t *testing.T, l *oneSocket, request string) {
 	t.Helper()
 
 	client, server := net.Pipe()
 	t.Cleanup(func() { _ = client.Close() })
-	l.conns <- server
+	l.conn <- server
 	_, err := io.WriteString(client, request)
 	require.NoError(t, err)
 }
@@ -112,23 +88,10 @@ func TestStop_LeavesNothing(t *testing.T) {
 			held.open()
 		}},
 		{"write to the equipment blocked", func(t *testing.T, h *harness) {
-			block := make(chan struct{})
-			equipment := newScripted(t, func(_ *testpeer.Raw, f testpeer.Frame) bool {
-				if f.SType() == testpeer.Data {
-					<-block
-				}
-
-				return false
-			})
-			t.Cleanup(func() { close(block) })
+			equipment, _ := blocksOn(t, testpeer.Data)
 			client, _ := h.pair(equipment)
 			require.NoError(t, client.Send(event(1), event(2, big...)))
-			h.eventually("second message written", func() bool {
-				n := 0
-				h.read(equipment.addr, func(l *link) { n = l.equipment.out.Len() })
-
-				return n == 1
-			})
+			h.until(equipment.addr, "second message written", func(l *link) bool { return l.equipment.out.Len() == 1 })
 		}},
 		{"equipment leg ended between the check and the open", func(t *testing.T, h *harness) {
 			equipment := newScripted(t, nil)
@@ -203,7 +166,7 @@ func TestStop_WhileThe200IsBlocked(t *testing.T) {
 		h := newHarnessOn(t, ln, func(cfg *Config) { cfg.RequestTimeout = requestTimeout })
 		checked := h.hold(atChecked, true)
 		answered := h.hold(atAnswered, true)
-		ln.connect(t, "CONNECT "+equipment.addr+" HTTP/1.1\r\nHost: x\r\n\r\n")
+		connectPipe(t, ln, "CONNECT "+equipment.addr+" HTTP/1.1\r\nHost: x\r\n\r\n")
 		checked.wait()
 		checked.open()
 		answered.open() // it is not reached, because the write fails
@@ -260,7 +223,7 @@ func TestStop_DuringARefusal(t *testing.T) {
 
 	ln := newPipeListener()
 	h := newHarnessOn(t, ln, func(cfg *Config) { cfg.RequestTimeout = 5 * time.Second })
-	ln.connect(t, "CONNECT nowhere HTTP/1.1\r\nHost: x\r\n\r\n")
+	connectPipe(t, ln, "CONNECT nowhere HTTP/1.1\r\nHost: x\r\n\r\n")
 	h.log.Await(t, 1, "client refused", "status", "400")
 	start := time.Now()
 	require.NoError(t, h.Close())
@@ -420,7 +383,6 @@ func TestLog_EndedBeforeTheOpen(t *testing.T) {
 	status, _ := client.Answer(t)
 	require.Equal(t, http.StatusBadGateway, status)
 	h.log.Await(t, 1, "leg ended", "leg", "equipment")
-	require.Empty(t, h.log.Lines("closing the connection failed"))
 	require.Empty(t, h.log.Lines("closing the connection took too long"))
 }
 

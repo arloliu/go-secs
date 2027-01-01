@@ -10,9 +10,12 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -108,39 +111,26 @@ func (b *Board) Await(t testing.TB, what string, ok func() bool) {
 	}
 }
 
-// Equipment starts a passive connection on a free port.
+// Equipment starts a passive connection on a free port, and listens there again when its link drops.
 func Equipment(t testing.TB, o Options) *Endpoint {
 	t.Helper()
 
 	first, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
-	return EquipmentOn(t, first, o)
-}
-
-// EquipmentOn starts a passive connection that listens on first, and later on the same port again.
-func EquipmentOn(t testing.TB, first net.Listener, o Options) *Endpoint {
-	t.Helper()
-
 	t.Cleanup(func() { _ = first.Close() })
 
-	var mu sync.Mutex
+	var used atomic.Bool
 
-	used := false
 	listen := func(ctx context.Context, network, addr string) (net.Listener, error) {
-		mu.Lock()
-		defer mu.Unlock()
-
-		if !used {
-			used = true
-
+		if !used.Swap(true) {
 			return first, nil
 		}
 
 		return new(net.ListenConfig).Listen(ctx, network, addr)
 	}
 
-	e := open(t, first.Addr().String(), hsms.OpenBackground, o, hsmsss.WithPassive(), hsmsss.WithListener(listen))
+	e := open(t, first.Addr().String(), o, hsmsss.WithPassive(), hsmsss.WithListener(listen))
 	e.Addr = first.Addr().String()
 
 	return e
@@ -151,7 +141,7 @@ func EquipmentOn(t testing.TB, first net.Listener, o Options) *Endpoint {
 func Client(t testing.TB, proxy, addr string, settings hsmsss.ProxySettings, o Options) *Endpoint {
 	t.Helper()
 
-	return open(t, addr, hsms.OpenBackground, o, hsmsss.WithProxy(proxy, settings))
+	return open(t, addr, o, hsmsss.WithProxy(proxy, settings))
 }
 
 // ConnectClient is Client with the result of an Open that waits until the connection is Selected.
@@ -163,11 +153,11 @@ func ConnectClient(t testing.TB, proxy, addr string, settings hsmsss.ProxySettin
 	return e, e.Open(t.Context(), hsms.OpenWaitSelected)
 }
 
-func open(t testing.TB, addr string, mode hsms.OpenMode, o Options, ss ...hsmsss.Option) *Endpoint {
+func open(t testing.TB, addr string, o Options, ss ...hsmsss.Option) *Endpoint {
 	t.Helper()
 
 	e := endpoint(t, addr, o, ss...)
-	require.NoError(t, e.Open(t.Context(), mode))
+	require.NoError(t, e.Open(t.Context(), hsms.OpenBackground))
 
 	return e
 }
@@ -404,3 +394,13 @@ func (quiet) Fatal(string, ...any)        {}
 func (quiet) Level() logger.LogLevel      { return logger.ErrorLevel }
 func (quiet) SetLevel(logger.LogLevel)    {}
 func (q quiet) With(...any) logger.Logger { return q }
+
+// ConfigFile writes the settings of a proxy to a file that the end of the test removes, and returns its path.
+func ConfigFile(t testing.TB, content string) string {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "proxy.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+
+	return path
+}

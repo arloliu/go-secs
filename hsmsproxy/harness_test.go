@@ -144,12 +144,7 @@ func (h *harness) arrive(point string, l *leg, m *hsms.DataMessage) {
 // wait waits until a goroutine is held.
 func (g *gate) wait() {
 	g.t.Helper()
-
-	select {
-	case <-g.reached:
-	case <-time.After(testpeer.Timeout):
-		require.FailNow(g.t, "nothing reached "+g.point)
-	}
+	receive(g.t, g.reached, "a goroutine at "+g.point)
 }
 
 func (g *gate) open() { g.once.Do(func() { close(g.opened) }) }
@@ -158,6 +153,16 @@ func (g *gate) open() { g.once.Do(func() { close(g.opened) }) }
 func (h *harness) eventually(what string, ok func() bool) {
 	h.t.Helper()
 	require.Eventually(h.t, ok, testpeer.Timeout, time.Millisecond, what)
+}
+
+// until waits for a state of the link of target.
+func (h *harness) until(target, what string, ok func(l *link) bool) {
+	h.t.Helper()
+	h.eventually(what, func() (done bool) {
+		h.read(target, func(l *link) { done = ok(l) })
+
+		return done
+	})
 }
 
 // stopping reports whether Close has begun.
@@ -231,12 +236,7 @@ func (h *harness) connect(target string, header ...string) *testpeer.Raw {
 func (h *harness) disconnect(target string, client *testpeer.Raw) {
 	h.t.Helper()
 	require.NoError(h.t, client.Close())
-	h.eventually("client leg gone", func() bool {
-		gone := false
-		h.read(target, func(l *link) { gone = l.client == nil })
-
-		return gone
-	})
+	h.until(target, "client leg gone", func(l *link) bool { return l.client == nil })
 }
 
 // endLeg ends a leg as go-secs does when it finds the link dead.

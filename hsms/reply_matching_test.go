@@ -596,12 +596,7 @@ func TestReplyMatching_ControlPrimary_DataSecondaryMustMiss(t *testing.T) {
 			require.NoError(t, err)
 			require.Same(t, rsp, reply)
 
-			select {
-			case m := <-got:
-				require.Equal(t, sb, m.SystemBytes())
-			case <-time.After(5 * time.Second):
-				t.Fatal("the data secondary must reach the data handler")
-			}
+			require.Equal(t, sb, waitBounded(t, got, "the data secondary must reach the data handler").SystemBytes())
 			require.Zero(t, c.metrics.ReplyMismatchCount())
 		})
 	}
