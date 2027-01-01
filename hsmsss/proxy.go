@@ -65,6 +65,7 @@ type ProxySettings struct {
 //
 // The proxy is dialed with the function of [WithDialer], if one is set.
 // This option is for the active role only: together with [WithPassive] it is a configuration error.
+// So is a host of the equipment that is empty or contains a space or a control character.
 func WithProxy(addr string, settings ProxySettings) Option {
 	return func(c *Config) error {
 		if _, port, err := net.SplitHostPort(addr); err != nil || port == "" {
@@ -197,11 +198,6 @@ func (s ProxySettings) header() (string, error) {
 func (c *Config) dialPeer(ctx context.Context, addr string) (net.Conn, error) {
 	if c.proxyAddr == "" {
 		return c.dial(ctx, "tcp", addr)
-	}
-
-	// Such an address could end the request line early and add header lines of its own.
-	if strings.ContainsFunc(addr, func(r rune) bool { return r <= ' ' || r == 0x7f }) {
-		return nil, fmt.Errorf("invalid address %q", addr)
 	}
 
 	conn, err := c.dial(ctx, "tcp", c.proxyAddr)

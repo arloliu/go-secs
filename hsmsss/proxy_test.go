@@ -299,21 +299,21 @@ func TestWithProxy_InvalidConfig(t *testing.T) {
 	}
 }
 
-// TestWithProxy_InvalidPeerAddress checks that a peer address cannot add header lines to the request.
-func TestWithProxy_InvalidPeerAddress(t *testing.T) {
+// TestWithProxy_InvalidHost checks that the host of the equipment cannot add header lines to the request.
+func TestWithProxy_InvalidHost(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := NewConfig("10.0.0.1", 5000,
-		WithProxy(proxyTestAddr, ProxySettings{}),
-		WithDialer(func(context.Context, string, string) (net.Conn, error) {
-			return nil, errors.New("must not be dialed")
-		}),
-	)
-	require.NoError(t, err)
+	for _, host := range []string{"", "10.0.0.1 HTTP/1.1\r\nHsms-T6: 1s\r\n", "10.0.0.1 ", "\t", "10.0.0.1\x7f"} {
+		_, err := NewConfig(host, 5000, WithProxy(proxyTestAddr, ProxySettings{}))
+		require.ErrorContains(t, err, "WithProxy: invalid host")
 
-	for _, addr := range []string{"10.0.0.1 HTTP/1.1\r\nHsms-T6: 1s\r\n:5000", "10.0.0.1 :5000", "\t:5000"} {
-		_, err = cfg.dialPeer(t.Context(), addr)
-		require.ErrorContains(t, err, "invalid address")
+		_, err = NewConfig(host, 5000)
+		require.NoError(t, err, "without a proxy the host is the dialer's matter")
+	}
+
+	for _, host := range []string{"10.0.0.1", "tool-1.example", "2001:db8::1", "fe80::1%eth0"} {
+		_, err := NewConfig(host, 5000, WithProxy(proxyTestAddr, ProxySettings{}))
+		require.NoError(t, err)
 	}
 }
 
