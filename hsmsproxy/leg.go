@@ -83,10 +83,9 @@ type leg struct {
 	dropped int         // messages that nobody gets, since the last log line that said so
 }
 
-// socket is a net.Conn that tells its leg when it is closed.
+// socket is a net.Conn that tells its leg each time it is closed.
 type socket struct {
 	net.Conn
-	once    sync.Once
 	onClose func()
 }
 
@@ -319,28 +318,21 @@ func (g *leg) open(takeOver func() (net.Conn, error)) error {
 // write writes the queued messages until the leg ends.
 func (g *leg) write() {
 	l := g.link
-	announced := false
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
+	for !g.ready && !g.ended {
+		g.wake.Wait()
+	}
+
+	if !g.ended {
+		l.mu.Unlock()
+		g.log.Info("leg up")
+		l.mu.Lock()
+	}
+
 	for !g.ended {
-		if !g.ready {
-			g.wake.Wait()
-
-			continue
-		}
-
-		if !announced {
-			announced = true
-
-			l.mu.Unlock()
-			g.log.Info("leg up")
-			l.mu.Lock()
-
-			continue
-		}
-
 		m := g.pick()
 		if m == nil {
 			g.wake.Wait()
@@ -416,10 +408,10 @@ func (g *leg) refusal() refusal {
 	return refusal{http.StatusBadGateway, g.reason()}
 }
 
-// Close closes the socket, and tells the leg the first time.
+// Close closes the socket and tells the leg, for which only the first time counts.
 func (s *socket) Close() error {
 	err := s.Conn.Close()
-	s.once.Do(s.onClose)
+	s.onClose()
 
 	return err
 }
