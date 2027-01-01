@@ -2,7 +2,9 @@ package hsmsss
 
 import (
 	"errors"
+	"fmt"
 	"net"
+	"strings"
 	"time"
 
 	"github.com/arloliu/go-secs/v2/hsms"
@@ -87,9 +89,16 @@ func (c *Config) apply(opts ...Option) error {
 		}
 	}
 
-	// Checked last, because a later role option replaces an earlier one.
-	if scratch.proxyAddr != "" && !scratch.active {
-		errs = append(errs, errors.New("WithProxy: only an active connection can use a proxy"))
+	if scratch.proxyAddr != "" {
+		// Checked last, because a later role option replaces an earlier one.
+		if !scratch.active {
+			errs = append(errs, errors.New("WithProxy: only an active connection can use a proxy"))
+		}
+
+		// A space or a line break could end the request line of the CONNECT early and add header lines of its own.
+		if scratch.host == "" || strings.ContainsFunc(scratch.host, func(r rune) bool { return r <= ' ' || r == 0x7f }) {
+			errs = append(errs, fmt.Errorf("WithProxy: invalid host %q of the equipment", scratch.host))
+		}
 	}
 
 	if len(errs) > 0 {

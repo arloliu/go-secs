@@ -495,6 +495,8 @@ cfg, err := hsmsss.NewConfig("10.0.0.1", 5000, // the equipment, as without a pr
 - go-secs does not send the connection's own T6, T8 or linktest values by itself.
   These always have a value, if only the default, so the proxy's file would never count.
 - The proxy is dialed with the configured dialer whether `WithDialer` comes before or after this option.
+- `NewConfig` refuses a host of the equipment that is empty or contains a space or a control character,
+  because it could not be sent in the `CONNECT`.
 - Any other status is a dial error that contains the status and the proxy's reason.
   So is an answer that is not well-formed HTTP/1, that is longer than 8 KiB, or that comes with data behind the `200`:
   the proxy sends nothing before the client's `Select.req`.

@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `hsms`: a link with a wire observer no longer keeps a buffer of the size of the largest frame it has sent.
   One large message, such as a recipe of 8 MB, used to hold that much memory until the link ended.
   An outbound frame over the limit now costs one allocation of its size each time.
+- `hsmsss.WithProxy`: `NewConfig` refuses a host of the equipment that is empty or contains a space or a control character.
+  In 2.9.0-rc1 such a host failed at each dial, and a connection opened in the background tried again without end.
 
 ## [2.9.0-rc1] - 2026-12-31
 
