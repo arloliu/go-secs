@@ -40,10 +40,10 @@ func TestTransition_E37Table(t *testing.T) {
 		next ConnState
 		ok   bool
 	}{
-		{NotSelectedState, evTCPUp, NotSelectedState, true},    // tolerate CommitConnected's pre-commit
-		{SelectedState, evTCPUp, SelectedState, true},          // tolerate a pre-committed Select racing ahead of its own evTCPUp (coalesced report — see step)
-		{SelectedState, evSelectAccepted, SelectedState, true}, // H2: tolerate CommitSelected's pre-commit
-		{SelectedState, evSelectLost, NotSelectedState, true},
+		{NotSelectedState, evTCPUp, NotSelectedState, true},      // tolerate CommitConnected's pre-commit
+		{SelectedState, evTCPUp, SelectedState, true},            // tolerate a pre-committed Select racing ahead of its own evTCPUp (coalesced report — see step)
+		{SelectedState, evSelectAccepted, SelectedState, true},   // H2: tolerate CommitSelected's pre-commit
+		{NotSelectedState, evSelectLost, NotSelectedState, true}, // tolerate CommitSelectLost's pre-commit
 		{SelectedState, evDisconnect, NotConnectedState, true},
 		{NotSelectedState, evDisconnect, NotConnectedState, true},
 		// evClose legal from ALL THREE states (Close must not hang during dial / passive-wait):
@@ -60,6 +60,8 @@ func TestTransition_E37Table(t *testing.T) {
 		{NotConnectedState, evT7Timeout, NotConnectedState, false},
 		// illegal:
 		{NotConnectedState, evSelectAccepted, NotConnectedState, false},
+		// Selected + evSelectLost: a newer Select commit overtook the Deselect's own report.
+		{SelectedState, evSelectLost, SelectedState, false},
 		// NotSelected + evSelectAccepted: a Deselect commit overtook the Select's own report.
 		{NotSelectedState, evSelectAccepted, NotSelectedState, false},
 		// NotConnected + evTCPUp is a safe no-op: production only enqueues evTCPUp after its own

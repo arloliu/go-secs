@@ -277,7 +277,11 @@ func newSupervisor(
 // It is NOT legal from NotSelected, for the same reason:
 // finding NotSelected at processing time means a CommitSelectLost overtook it,
 // and storing Selected again would leave the link Selected after the peer's Deselect was answered.
-// The evSelectLost behind it would then be abandoned as superseded (see step), so nothing would correct the state.
+// The evSelectLost behind it would then find Selected and be ignored, so nothing would correct the state.
+// evSelectLost is legal only from NotSelected, the state CommitSelectLost's own CAS always stores before its event is processed.
+// It is NOT legal from Selected:
+// finding Selected at processing time means a newer Select overtook it (a peer that pipelined Deselect.req -> Select.req),
+// and storing NotSelected would answer that peer's next message with a Reject.
 // evClose is legal from ALL THREE states, all -> NotConnected, so Close cannot hang while dialing /
 // waiting for a passive peer.
 //
@@ -300,11 +304,8 @@ func transition(cur ConnState, ev fsmEvent) (ConnState, bool) {
 			return cur, true
 		}
 	case evSelectLost:
-		// NotSelected is a legal (no-op-store) entry — symmetric with evTCPUp/evSelectAccepted — so
-		// the synchronous CommitSelectLost pre-commit (Selected->NotSelected) still fires the deduped
-		// entering-NotSelected reaction when step() later processes the injected evSelectLost (I3).
-		if cur == SelectedState || cur == NotSelectedState {
-			return NotSelectedState, true
+		if cur == NotSelectedState {
+			return cur, true
 		}
 	case evDisconnect:
 		if cur == SelectedState || cur == NotSelectedState {
@@ -544,11 +545,9 @@ func (s *supervisor) run() {
 // since lastReacted may lag behind an unreported bring-up the drop overtook.
 // Delivery past that enqueue stays best-effort (notify still coalesces under a stalled consumer — see emit),
 // so an unreported predecessor state may still go unobserved even though the drop itself is not.
-// Two events are guarded against a concurrent synchronous CommitSelected: the
-// evT7Timeout store is a CAS(cur -> next) (not a plain Store), and evSelectLost is abandoned when the
-// state is observed Selected (a pipelined re-Select re-committed after CommitSelectLost's CAS) — in
-// both cases step early-returns and leaves the committed Selected session intact rather than tearing
-// it down / flapping it (§9.2.2).
+// The evT7Timeout store is guarded against a concurrent synchronous CommitSelected:
+// it is a CAS(cur -> next), not a plain Store, and step returns early if it fails,
+// which leaves the committed Selected session intact (§9.2.2).
 // An evClose that finds NotConnected ends the PINNED epoch at once,
 // so a link that comes up at that moment is dropped or refused (see loadState).
 // Regardless of the transition, evClose additionally and unconditionally
@@ -607,16 +606,6 @@ func (s *supervisor) step(cmd fsmCommand) {
 	// production (one nil-checked call per event step).
 	if s.testHookAfterStateLoad != nil {
 		s.testHookAfterStateLoad(ev)
-	}
-
-	// NEW-2 (I3 supersession): evSelectLost is enqueued ONLY after CommitSelectLost has already CAS'd
-	// Selected -> NotSelected. If step now observes Selected, a concurrent CommitSelected (a peer that
-	// pipelined Deselect.req -> Select.req) re-committed AFTER that CAS — the SelectLost is stale and
-	// superseded. ABANDON it: a plain Store of NotSelected here would clobber the valid Selected and
-	// flap the FSM (spuriously Rejecting a legitimately-selected peer's next frame, the efb220b class).
-	// Same supersession rationale as the evT7Timeout CAS below.
-	if ev == evSelectLost && cur == SelectedState {
-		return
 	}
 
 	if next, ok := transition(cur, ev); ok {
