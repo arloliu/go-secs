@@ -7,7 +7,7 @@ status: draft
 generated: {by: "claude/opus-5.6", at: 2026-12-30T12:00:00Z}
 sources:
   - {resource: hsms/connection_send.go, digest: sha256:0adb80958909685f, revision: c7c8591}
-  - {resource: hsms/supervisor.go, digest: sha256:0aee8419bec120fc, revision: 53924b5}
+  - {resource: hsms/supervisor.go, digest: sha256:2b16f07074007d1e, revision: a49c849}
 ---
 
 # What it does

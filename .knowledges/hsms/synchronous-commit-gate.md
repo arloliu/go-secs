@@ -6,7 +6,7 @@ tags: [hsms, hsmsss, lifecycle, supervisor, generation, concurrency]
 status: draft
 generated: {by: "claude/opus-5.6", at: 2026-12-30T15:05:00Z}
 sources:
-  - {resource: hsms/supervisor.go, digest: sha256:0aee8419bec120fc, revision: 53924b5}
+  - {resource: hsms/supervisor.go, digest: sha256:2b16f07074007d1e, revision: a49c849}
   - {resource: hsms/connection_lifecycle.go, digest: sha256:4969581282017392, revision: 53924b5}
   - {resource: hsms/connection_runtime.go, digest: sha256:7a7016e50475a610, revision: a28bca8}
   - {resource: hsms/connection.go, digest: sha256:60de5f6536406864, revision: 53924b5}

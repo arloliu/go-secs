@@ -13,7 +13,7 @@ sources:
   - {resource: hsms/connection_config.go, digest: sha256:a094343eaa3fb047, revision: c7c8591}
   - {resource: hsms/connection_runtime.go, digest: sha256:7a7016e50475a610, revision: a28bca8}
   - {resource: hsms/connection_metrics.go, digest: sha256:87b11ae3785c0870, revision: 2a92a5e}
-  - {resource: hsms/supervisor.go, digest: sha256:0aee8419bec120fc, revision: 53924b5}
+  - {resource: hsms/supervisor.go, digest: sha256:2b16f07074007d1e, revision: a49c849}
   - {resource: hsms/epoch.go, digest: sha256:8632e47068355edd, revision: 53924b5}
   - {resource: secs1/transport.go, digest: sha256:8751c0d91c45f678, revision: da56326}
 ---

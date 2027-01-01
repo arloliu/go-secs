@@ -12,7 +12,7 @@ sources:
   - {resource: hsms/session.go, digest: sha256:2496fbf0a3e18e86, revision: d059562}
   - {resource: hsms/connection_config.go, digest: sha256:a094343eaa3fb047, revision: c7c8591}
   - {resource: hsms/reply_registry_test.go, digest: sha256:cc38ce434f8a5eca, revision: a28bca8}
-  - {resource: hsms/reply_matching_test.go, digest: sha256:6022e0a72f58e295, revision: a28bca8}
+  - {resource: hsms/reply_matching_test.go, digest: sha256:e2d905522a03e7eb, revision: 84872e8}
   - {resource: hsms/s9_correlation_test.go, digest: sha256:d63a3c5ea9b47ced, revision: d059562}
   - {resource: hsms/abort_reply_error_test.go, digest: sha256:a859250ba73f50fd, revision: a28bca8}
 ---
