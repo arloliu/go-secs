@@ -523,6 +523,279 @@ func TestWithProxy_Reconnect(t *testing.T) {
 	}, proxyTestTimeout, 10*time.Millisecond, "the connection must work again after the reconnect")
 }
 
+// redirectTo returns the answer of a proxy that sends the client to the proxy at addr.
+func redirectTo(addr string) string {
+	return "HTTP/1.1 307 Temporary Redirect\r\nHsms-Proxy: " + addr + "\r\nContent-Length: 0\r\n\r\n"
+}
+
+// scriptedProxies is a dialer for several proxies that each have one answer.
+// It is used by one goroutine at a time, except for open.
+type scriptedProxies struct {
+	answers   map[string]string // by address; a proxy without one cannot be reached
+	dialed    []string
+	deadlines []time.Time
+	requests  chan string
+	open      atomic.Int32 // sockets that the client has not closed
+}
+
+// countedConn counts its Close once.
+type countedConn struct {
+	net.Conn
+	closed func()
+}
+
+func (c *countedConn) Close() error {
+	c.closed()
+
+	return c.Conn.Close()
+}
+
+func (p *scriptedProxies) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	p.dialed = append(p.dialed, addr)
+	deadline, _ := ctx.Deadline()
+	p.deadlines = append(p.deadlines, deadline)
+
+	if p.open.Load() > 0 {
+		return nil, errors.New("the socket to the last proxy is still open")
+	}
+
+	answer, ok := p.answers[addr]
+	if !ok {
+		return nil, errors.New("no such proxy")
+	}
+
+	conn, err := scriptedProxy(func(peer net.Conn, request string) {
+		p.requests <- request
+		_, _ = io.WriteString(peer, answer)
+		_, _ = io.Copy(io.Discard, peer) // only the client ends the socket
+	})(ctx, network, addr)
+	p.open.Add(1)
+
+	return &countedConn{conn, sync.OnceFunc(func() { p.open.Add(-1) })}, err
+}
+
+func TestWithProxy_Redirect(t *testing.T) {
+	t.Parallel()
+
+	const (
+		first    = proxyTestAddr
+		accepted = "HTTP/1.1 200 OK\r\n\r\n"
+		refused  = "HTTP/1.1 409 Conflict\r\nContent-Length: 38\r\n\r\n" + proxyTestRefusal + "\n"
+	)
+
+	// malformed is a redirect that must not be followed.
+	malformed := func(addr string) map[string]string { return map[string]string{first: redirectTo(addr)} }
+
+	tests := []struct {
+		name    string
+		answers map[string]string
+		dialed  []string
+		want    []string // parts of the error; none means the socket is handed over
+	}{
+		{"one", map[string]string{first: redirectTo("b:1"), "b:1": accepted}, []string{first, "b:1"}, nil},
+		{
+			"to an IPv6 address", map[string]string{first: redirectTo("[2001:db8::1]:7000"), "[2001:db8::1]:7000": accepted},
+			[]string{first, "[2001:db8::1]:7000"}, nil,
+		},
+		{
+			"three", map[string]string{first: redirectTo("b:1"), "b:1": redirectTo("c:1"), "c:1": redirectTo("d:1"), "d:1": accepted},
+			[]string{first, "b:1", "c:1", "d:1"}, nil,
+		},
+		{
+			"four", map[string]string{first: redirectTo("b:1"), "b:1": redirectTo("c:1"), "c:1": redirectTo("d:1"), "d:1": redirectTo("e:1")},
+			[]string{first, "b:1", "c:1", "d:1"}, []string{"redirected to e:1", "after 3 redirects"},
+		},
+		{"to itself", malformed(first), []string{first, first, first, first}, []string{"after 3 redirects"}},
+		{
+			"to each other", map[string]string{first: redirectTo("b:1"), "b:1": redirectTo(first)},
+			[]string{first, "b:1", first, "b:1"}, []string{"after 3 redirects"},
+		},
+		{
+			"to a proxy that cannot be reached", map[string]string{first: redirectTo("b:1")},
+			[]string{first, "b:1"}, []string{"redirected to b:1", "no such proxy"},
+		},
+		{
+			"to a proxy that refuses", map[string]string{first: redirectTo("b:1"), "b:1": refused},
+			[]string{first, "b:1"}, []string{"redirected to b:1", "409 Conflict", proxyTestRefusal},
+		},
+		{
+			"without an address", map[string]string{first: "HTTP/1.1 307 Temporary Redirect\r\nLocation: http://b:1/\r\n\r\n"},
+			[]string{first}, []string{`refused with "307 Temporary Redirect"`},
+		},
+		{"empty address", malformed(""), []string{first}, []string{"does not name host:port"}},
+		{"no port", malformed("b"), []string{first}, []string{`redirect to "b" does not name host:port`}},
+		{"no host", malformed(":7000"), []string{first}, []string{"does not name host:port"}},
+		{"port 0", malformed("b:0"), []string{first}, []string{"does not name host:port"}},
+		{"port too high", malformed("b:65536"), []string{first}, []string{"does not name host:port"}},
+		{"space in the host", malformed("b c:1"), []string{first}, []string{"does not name host:port"}},
+		{"two addresses", malformed("b:1\r\nHsms-Proxy: c:1"), []string{first}, []string{"more than one proxy"}},
+		{
+			"another redirect status", map[string]string{first: strings.Replace(redirectTo("b:1"), "307", "302", 1)},
+			[]string{first}, []string{`refused with "302`},
+		},
+		{
+			"status of four digits", map[string]string{first: strings.Replace(redirectTo("b:1"), "307", "3070", 1)},
+			[]string{first}, []string{`refused with "3070`},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p := &scriptedProxies{answers: tt.answers, requests: make(chan string, 8)}
+			cfg, err := NewConfig("10.0.0.1", 5000,
+				WithProxy(first, ProxySettings{T6: new(6 * time.Second), ResendUnanswered: new(false)}), WithDialer(p.dial))
+			require.NoError(t, err)
+
+			ctx, cancel := context.WithTimeout(t.Context(), proxyTestTimeout)
+			defer cancel()
+
+			conn, err := cfg.dialPeer(ctx, "10.0.0.1:5000")
+			require.Equal(t, tt.dialed, p.dialed)
+
+			close(p.requests)
+			for request := range p.requests {
+				require.Equal(t, "CONNECT 10.0.0.1:5000 HTTP/1.1\r\nHost: 10.0.0.1:5000\r\n"+
+					"Hsms-T6: 6s\r\nHsms-Resend-Unanswered: false\r\n\r\n", request)
+			}
+
+			if tt.want == nil {
+				require.NoError(t, err)
+				require.EqualValues(t, 1, p.open.Load())
+				require.NoError(t, conn.Close())
+
+				return
+			}
+
+			require.Nil(t, conn)
+			require.Zero(t, p.open.Load(), "a socket is left")
+			require.NotErrorIs(t, err, context.DeadlineExceeded)
+			for _, part := range append(tt.want, "proxy "+first) {
+				require.ErrorContains(t, err, part)
+			}
+		})
+	}
+}
+
+// TestWithProxy_RedirectOneTimeout checks that a redirect does not start the connect timeout again.
+func TestWithProxy_RedirectOneTimeout(t *testing.T) {
+	t.Parallel()
+
+	p := &scriptedProxies{
+		answers:  map[string]string{proxyTestAddr: redirectTo("b:1"), "b:1": redirectTo("c:1"), "c:1": "HTTP/1.1 200 OK\r\n\r\n"},
+		requests: make(chan string, 8),
+	}
+	cfg, err := NewConfig("10.0.0.1", 5000,
+		WithProxy(proxyTestAddr, ProxySettings{}), WithDialer(p.dial), WithConnectTimeout(proxyTestTimeout))
+	require.NoError(t, err)
+
+	tr := newTransport(cfg)
+	require.NoError(t, tr.Start(t.Context(), newMockRT()))
+	t.Cleanup(func() { _ = tr.Stop(context.Background()) })
+
+	require.Len(t, p.deadlines, 3)
+	require.False(t, p.deadlines[0].IsZero())
+	require.Equal(t, p.deadlines[0], p.deadlines[1])
+	require.Equal(t, p.deadlines[0], p.deadlines[2])
+}
+
+// redirect makes the proxy send later clients to the one at addr.
+func (p *tunnelProxy) redirect(addr string) {
+	p.answer(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Hsms-Proxy", addr)
+		w.WriteHeader(http.StatusTemporaryRedirect)
+	})
+}
+
+// TestWithProxy_ReconnectAfterRedirect checks that a redirect counts for one dial only.
+func TestWithProxy_ReconnectAfterRedirect(t *testing.T) {
+	t.Parallel()
+
+	first, second := newTunnelProxy(t), newTunnelProxy(t)
+	first.redirect(second.addr)
+	_, active := newProxiedPair(t, first)
+
+	require.NoError(t, active.conn.Open(t.Context(), hsms.OpenWaitSelected))
+	requireEcho(t, active, "through the second proxy")
+	awaitSignal(t, first.requests, "the CONNECT to the first proxy")
+	awaitSignal(t, second.requests, "the CONNECT to the second proxy")
+
+	first.answer(nil)
+	second.cut()
+	awaitSignal(t, first.requests, "the CONNECT of the reconnect")
+
+	require.Eventually(t, func() bool {
+		reply, err := active.conn.SendDataMessage(t.Context(), 1, 1, true, secs2.A("through the first proxy"))
+
+		return err == nil && reply != nil
+	}, proxyTestTimeout, 10*time.Millisecond, "the connection must work again after the reconnect")
+	require.Empty(t, second.requests)
+}
+
+// TestWithProxy_RedirectCutShort ends a dial after its redirect: while it connects, and while it waits for the answer.
+func TestWithProxy_RedirectCutShort(t *testing.T) {
+	t.Parallel()
+
+	for name, connects := range map[string]bool{"connect": false, "answer": true} {
+		// pair returns an active endpoint whose first proxy redirects it to one where the dial hangs, and a signal that it does.
+		pair := func(t *testing.T, opts ...Option) (active *endpoint, hangs <-chan struct{}, addrs [2]string, left <-chan struct{}) {
+			t.Helper()
+
+			first, second := newTunnelProxy(t), newTunnelProxy(t)
+			first.redirect(second.addr)
+
+			reached := make(chan struct{}, 1024)
+			second.answer(func(w http.ResponseWriter, r *http.Request) {
+				reached <- struct{}{}
+				second.hang(w, r)
+			})
+
+			dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+				if addr == second.addr && !connects {
+					reached <- struct{}{}
+					<-ctx.Done()
+					second.left <- struct{}{}
+
+					return nil, ctx.Err()
+				}
+
+				return new(net.Dialer).DialContext(ctx, network, addr)
+			}
+			_, active = newProxiedPair(t, first, append(opts, WithDialer(dial))...)
+
+			return active, reached, [2]string{first.addr, second.addr}, second.left
+		}
+
+		t.Run(name+", timeout", func(t *testing.T) {
+			t.Parallel()
+
+			active, hangs, addrs, left := pair(t, WithConnectTimeout(200*time.Millisecond))
+
+			err := active.conn.Open(t.Context(), hsms.OpenWaitSelected)
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+			require.ErrorContains(t, err, "proxy "+addrs[0]+": redirected to "+addrs[1])
+			awaitSignal(t, hangs, "the second proxy")
+			awaitSignal(t, left, "the client to leave")
+		})
+
+		t.Run(name+", Close", func(t *testing.T) {
+			t.Parallel()
+
+			active, hangs, _, left := pair(t)
+
+			opened := runConnOpen(active.conn, t.Context(), hsms.OpenBackground)
+			awaitSignal(t, hangs, "the second proxy")
+
+			closed := runConnClose(active.conn)
+			require.ErrorIs(t, awaitSignal(t, opened, "Open"), hsms.ErrConnClosed)
+			require.NoError(t, awaitSignal(t, closed, "Close"))
+			awaitSignal(t, left, "the client to leave")
+			assertCleanShutdown(t, active.conn)
+		})
+	}
+}
+
 func TestWithProxy_OpenRefused(t *testing.T) {
 	t.Parallel()
 
@@ -702,7 +975,7 @@ type answerConn struct {
 }
 
 // FuzzProxyAnswer checks that no answer makes the parser panic,
-// and that it accepts only a complete 200 with nothing behind it.
+// that it accepts only a complete 200 with nothing behind it, and that it follows only a 307.
 func FuzzProxyAnswer(f *testing.F) {
 	for _, s := range []string{
 		"HTTP/1.1 200 OK\r\n\r\n",
@@ -711,6 +984,8 @@ func FuzzProxyAnswer(f *testing.F) {
 		"HTTP/1.1 2000 OK\r\n\r\n",
 		"HTTP/1.1 409 Conflict\r\nContent-Length: 4\r\n\r\nwhy\n",
 		"HTTP/1.1 409 Conflict\r\nContent-Length: -1\r\n\r\n",
+		"HTTP/1.1 307 Temporary Redirect\r\nHsms-Proxy: 10.1.2.3:7000\r\n\r\n",
+		"HTTP/1.1 3070\r\nhsms-proxy: [::1]:7000\r\n\r\n",
 		"\x00\x00\x00\x0a\xff\xff\x00\x00\x00\x01\x00\x00\x00\x01",
 	} {
 		f.Add(s)
@@ -722,7 +997,20 @@ func FuzzProxyAnswer(f *testing.F) {
 			t.Skip()
 		}
 
-		if err := proxyConnect(answerConn{strings.NewReader(answer), io.Discard}, "10.0.0.1:5000", ""); err != nil {
+		other, err := proxyConnect(answerConn{strings.NewReader(answer), io.Discard}, "10.0.0.1:5000", "")
+		if err != nil {
+			return
+		}
+
+		if other != "" {
+			require.Regexp(t, `^HTTP/1\.[01] 307[ \r\n]`, answer)
+			require.Contains(t, answer, other)
+
+			host, port, err := net.SplitHostPort(other)
+			require.NoError(t, err)
+			require.NotEmpty(t, host)
+			require.NotEmpty(t, port)
+
 			return
 		}
 

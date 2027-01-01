@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"strings"
 	"time"
 
 	"github.com/arloliu/go-secs/v2/hsms"
@@ -96,7 +95,7 @@ func (c *Config) apply(opts ...Option) error {
 		}
 
 		// A space or a line break could end the request line of the CONNECT early and add header lines of its own.
-		if scratch.host == "" || strings.ContainsFunc(scratch.host, func(r rune) bool { return r <= ' ' || r == 0x7f }) {
+		if invalidHost(scratch.host) {
 			errs = append(errs, fmt.Errorf("WithProxy: invalid host %q of the equipment", scratch.host))
 		}
 	}
@@ -138,7 +137,8 @@ func WithPassive() Option {
 //
 // Passing nil is a configuration error.
 // This option affects the active (dialing) role only; the passive role always listens on the configured TCP endpoint.
-// With [WithProxy], dial is called with the address of the proxy.
+// With [WithProxy], dial is called with the address of the proxy, and after a redirect with the address that the redirect names.
+// It has to connect to the address it is given: one that always connects to the same proxy gets the same redirect again.
 //
 // Keep-alive on a socket from a custom dialer is the caller's responsibility
 // unless [WithTCPKeepAlive] is set and the socket is a *net.TCPConn.
