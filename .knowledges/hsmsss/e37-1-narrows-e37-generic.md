@@ -13,7 +13,7 @@ sources:
   - {resource: hsms/control_msg.go, digest: sha256:847dad3406c4d87c, revision: be7a75b}
   - {resource: hsmsss/transport_control.go, digest: sha256:45d39fdb07d65eff, revision: a28bca8}
   - {resource: hsmsss/transport_recv.go, digest: sha256:f8d35637783f58a6, revision: be7a75b}
-  - {resource: hsms/supervisor.go, digest: sha256:0aee8419bec120fc, revision: 53924b5}
+  - {resource: hsms/supervisor.go, digest: sha256:2b16f07074007d1e, revision: a49c849}
 ---
 
 # What it does

@@ -11,7 +11,7 @@ sources:
   - {resource: hsms/connection_runtime.go, digest: sha256:7a7016e50475a610, revision: a28bca8}
   - {resource: hsms/session.go, digest: sha256:2496fbf0a3e18e86, revision: d059562}
   - {resource: hsms/reply_registry_test.go, digest: sha256:cc38ce434f8a5eca, revision: a28bca8}
-  - {resource: hsms/reply_matching_test.go, digest: sha256:6022e0a72f58e295, revision: a28bca8}
+  - {resource: hsms/reply_matching_test.go, digest: sha256:e2d905522a03e7eb, revision: 84872e8}
   - {resource: hsmsss/integration_reply_matching_test.go, digest: sha256:ba4ee4081ce48450, revision: a28bca8}
   - {resource: hsmsss/integration_orphan_control_rsp_test.go, digest: sha256:630da2a164739532, revision: 2a92a5e}
   - {resource: hsmsss/harness_endpoint_test.go, digest: sha256:6eb6ec3c7cbf6dbb, revision: 68cc12e}

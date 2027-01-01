@@ -7,7 +7,7 @@ status: draft
 generated: {by: "claude/opus-5.6", at: 2026-12-30T15:05:00Z}
 sources:
   - {resource: hsms/connection_lifecycle.go, digest: sha256:4969581282017392, revision: 53924b5}
-  - {resource: hsms/supervisor.go, digest: sha256:0aee8419bec120fc, revision: 53924b5}
+  - {resource: hsms/supervisor.go, digest: sha256:2b16f07074007d1e, revision: a49c849}
   - {resource: hsms/state.go, digest: sha256:f467c560ffea5807, revision: be7a75b}
   - {resource: hsms/connection.go, digest: sha256:60de5f6536406864, revision: 53924b5}
   - {resource: hsms/handler_panic.go, digest: sha256:7c995367269a8805, revision: be7a75b}
